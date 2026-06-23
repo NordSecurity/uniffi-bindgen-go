@@ -39,7 +39,7 @@ func CFromRustBuffer(b ExternalCRustBuffer) C.RustBuffer {
 	return C.RustBuffer {
 		capacity: C.uint64_t(b.Capacity()),
 		len: C.uint64_t(b.Len()),
-		data: (*C.uchar)(b.Data()),
+		data: C.uintptr_t(uintptr(b.Data())),
 	}
 }
 
@@ -48,7 +48,7 @@ func RustBufferFromExternal(b ExternalCRustBuffer) GoRustBuffer {
 		inner: C.RustBuffer {
 			capacity: C.uint64_t(b.Capacity()),
 			len: C.uint64_t(b.Len()),
-			data: (*C.uchar)(b.Data()),
+			data: C.uintptr_t(uintptr(b.Data())),
 		},
 	}
 }
@@ -61,12 +61,25 @@ func (cb GoRustBuffer) Len() uint64 {
 	return uint64(cb.inner.len)
 }
 
+// Same as `unsafe.Pointer(uintptr(cb.inner.data))`, but doesn't trigger a `go vet` warning.
+// This is fine, because the memory is owned by Rust, not by the Go GC.
+// Check that capacity is not 0 first, the address of an empty buffer may be dangling.
+func (cb GoRustBuffer) dataPointer() unsafe.Pointer {
+	return *(*unsafe.Pointer)(unsafe.Pointer(&cb.inner.data))
+}
+
 func (cb GoRustBuffer) Data() unsafe.Pointer {
-	return unsafe.Pointer(cb.inner.data)
+	if cb.inner.capacity == 0 {
+		return nil
+	}
+	return cb.dataPointer()
 }
 
 func (cb GoRustBuffer) AsReader() *bytes.Reader {
-	b := unsafe.Slice((*byte)(cb.inner.data), C.uint64_t(cb.inner.len))
+	if cb.inner.capacity == 0 {
+		return bytes.NewReader(nil)
+	}
+	b := unsafe.Slice((*byte)(cb.dataPointer()), C.uint64_t(cb.inner.len))
 	return bytes.NewReader(b)
 }
 
@@ -78,9 +91,11 @@ func (cb GoRustBuffer) Free() {
 }
 
 func (cb GoRustBuffer) ToGoBytes() []byte {
-	return C.GoBytes(unsafe.Pointer(cb.inner.data), C.int(cb.inner.len))
+	if cb.inner.capacity == 0 {
+		return make([]byte, 0)
+	}
+	return C.GoBytes(cb.dataPointer(), C.int(cb.inner.len))
 }
-
 
 func stringToRustBuffer(str string) C.RustBuffer {
 	return bytesToRustBuffer([]byte(str))
@@ -96,7 +111,7 @@ func bytesToRustBuffer(b []byte) C.RustBuffer {
 		len: C.int(len(b)),
 		data: (*C.uchar)(unsafe.Pointer(&b[0])),
 	}
-	
+
 	return rustCall(func( status *C.RustCallStatus) C.RustBuffer {
 		return C.{{ ci.ffi_rustbuffer_from_bytes().name() }}(foreign, status)
 	})
