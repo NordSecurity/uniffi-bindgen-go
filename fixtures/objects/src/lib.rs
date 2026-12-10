@@ -183,4 +183,68 @@ fn get_live_receiver_count() -> i32 {
     *RECEIVER_COUNT.lock().unwrap()
 }
 
+/// A trait that can only be implemented on the foreign (Go) side.
+#[uniffi::export(foreign)]
+pub trait Greeter: Send + Sync {
+    fn greet(&self, name: String) -> String;
+}
+
+#[uniffi::export]
+pub fn greet_with(greeter: Arc<dyn Greeter>, name: String) -> String {
+    greeter.greet(name)
+}
+
+/// Hands a foreign-implemented trait object back to the foreign side.
+#[uniffi::export]
+pub fn roundtrip_greeter(greeter: Arc<dyn Greeter>) -> Arc<dyn Greeter> {
+    greeter
+}
+
+/// A trait that can be implemented both in Rust and on the foreign side.
+#[uniffi::export(rust, foreign)]
+pub trait Shouter: Send + Sync {
+    fn shout(&self, message: String) -> String;
+}
+
+struct RustShouter;
+
+impl Shouter for RustShouter {
+    fn shout(&self, message: String) -> String {
+        format!("{}!", message.to_uppercase())
+    }
+}
+
+#[uniffi::export]
+pub fn rust_shouter() -> Arc<dyn Shouter> {
+    Arc::new(RustShouter)
+}
+
+#[uniffi::export]
+pub fn shout_with(shouter: Arc<dyn Shouter>, message: String) -> String {
+    shouter.shout(message)
+}
+
+// `excluded_function` and `PartiallyExcluded.excluded_method` are left out of the generated
+// bindings by `exclude` in this crate's uniffi.toml.
+
+#[uniffi::export]
+pub fn excluded_function() {}
+
+#[derive(uniffi::Object)]
+pub struct PartiallyExcluded;
+
+#[uniffi::export]
+impl PartiallyExcluded {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self)
+    }
+
+    pub fn kept_method(&self) -> bool {
+        true
+    }
+
+    pub fn excluded_method(&self) {}
+}
+
 include!(concat!(env!("OUT_DIR"), "/objects.uniffi.rs"));

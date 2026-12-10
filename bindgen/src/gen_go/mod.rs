@@ -22,6 +22,7 @@ mod custom;
 mod enum_;
 mod external;
 mod hashable;
+mod map_keys;
 mod miscellany;
 mod object;
 mod primitives;
@@ -121,9 +122,16 @@ pub struct Config {
     custom_types: HashMap<String, CustomTypeConfig>,
     #[serde(default)]
     go_mod: Option<String>,
+    /// Items to leave out of the generated bindings: `function`, `Type` or `Type.method`.
+    #[serde(default)]
+    exclude: Vec<String>,
 }
 
 impl Config {
+    pub fn exclude(&self) -> &[String] {
+        &self.exclude
+    }
+
     pub fn update_from_ci(&mut self, ci: &ComponentInterface) {
         self.package_name
             .get_or_insert_with(|| ci.namespace().into());
@@ -276,6 +284,7 @@ fn check_set_element_types(config: &Config, ci: &ComponentInterface) -> Result<(
 
 pub fn generate_go_bindings(config: &Config, ci: &ComponentInterface) -> Result<(String, String)> {
     check_set_element_types(config, ci)?;
+    map_keys::check_map_keys(config, ci)?;
     let header = BridgingHeader::new(config, ci)
         .render()
         .context("failed to render Go bridging header")?;

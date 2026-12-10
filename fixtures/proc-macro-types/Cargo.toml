@@ -1,0 +1,12 @@
+[package]
+name = "uniffi-go-fixture-proc-macro-types"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+name = "uniffi_go_proc_macro_types"
+
+[dependencies]
+uniffi.workspace = true
