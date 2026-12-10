@@ -1,6 +1,5 @@
 [workspace]
-resolver = "2"
-rust-version = "1.87"
+resolver = "3"
 members = [
     "bindgen",
     "fixtures",
@@ -8,14 +7,18 @@ members = [
     "fixtures/destroy",
     "fixtures/objects",
     "fixtures/name-case",
+    "fixtures/borrowed-bytes",
     "fixtures/regressions/*"
 ]
 
+[workspace.package]
+rust-version = "1.91"
+
 [workspace.dependencies]
-uniffi = "0.31.0"
-uniffi_testing = "0.31.0"
-uniffi_macros = "0.31.0"
-uniffi_build = { version = "0.31.0", features=["builtin-bindgen"] }
-uniffi_bindgen = "0.31.0"
-uniffi_meta = "0.31.0"
-uniffi_udl = "0.31.0"
+uniffi = "0.32.2"
+uniffi_testing = "0.32.2"
+uniffi_macros = "0.32.2"
+uniffi_build = { version = "0.32.2", features=["builtin-bindgen"] }
+uniffi_bindgen = "0.32.2"
+uniffi_meta = "0.32.2"
+uniffi_udl = "0.32.2"

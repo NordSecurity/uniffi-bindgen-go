@@ -24,6 +24,7 @@ mod uniffi_fixtures {
     uniffi_ext_types_lib::uniffi_reexport_scaffolding!();
     uniffi_one::uniffi_reexport_scaffolding!();
 
+    enum_types::uniffi_reexport_scaffolding!();
     uniffi_fixture_large_enum::uniffi_reexport_scaffolding!();
     uniffi_futures::uniffi_reexport_scaffolding!();
 
@@ -41,4 +42,5 @@ mod uniffi_fixtures {
     uniffi_go_name_case::uniffi_reexport_scaffolding!();
     uniffi_go_objects::uniffi_reexport_scaffolding!();
     uniffi_go_empty_string_and_bytes::uniffi_reexport_scaffolding!();
+    uniffi_go_borrowed_bytes::uniffi_reexport_scaffolding!();
 }

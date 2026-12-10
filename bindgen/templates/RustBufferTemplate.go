@@ -101,3 +101,20 @@ func bytesToRustBuffer(b []byte) C.RustBuffer {
 		return C.{{ ci.ffi_rustbuffer_from_bytes().name() }}(foreign, status)
 	})
 }
+
+// uniffiLowerBorrowedBytes lowers a `[]byte` passed to a Rust `&[u8]` / `[ByRef] bytes`
+// argument without copying it. The result points into b's backing array, so it must only
+// be passed directly to the FFI call that borrows it: cgo keeps b pinned for the duration
+// of that call, and Rust does not retain the slice after the call returns.
+func uniffiLowerBorrowedBytes(b []byte) C.ForeignBytes {
+	if len(b) > 1<<31-1 {
+		panic("[]byte is too large to be borrowed by Rust (max 2^31-1 bytes)")
+	}
+	if len(b) == 0 {
+		return C.ForeignBytes{}
+	}
+	return C.ForeignBytes {
+		len: C.int(len(b)),
+		data: (*C.uchar)(unsafe.Pointer(&b[0])),
+	}
+}

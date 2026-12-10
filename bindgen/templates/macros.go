@@ -218,7 +218,9 @@
 {%- endmacro -%}
 
 {%- macro lower_fn_call(arg) -%}
-{%- if arg|requires_lower_external(ci) %}
+{%- if arg.is_borrowed_bytes() %}
+uniffiLowerBorrowedBytes({{ arg.name()|var_name }})
+{%- elif arg|requires_lower_external(ci) %}
 CFromRustBuffer({{ arg|lower_external_fn(ci) }}({{ arg.name()|var_name }}))
 {%- else -%}
 {{ arg|lower_fn(ci) }}({{ arg.name()|var_name }})

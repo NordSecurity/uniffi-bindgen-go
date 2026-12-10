@@ -1,3 +1,12 @@
+### v0.8.0+v0.32.2
+- **BREAKING** Upgrade to `uniffi-rs` v0.32.2
+- **BREAKING** Bump MSRV to 1.91
+- **BREAKING** `--config` now takes a UniFFI global config file (`[defaults]`, `[crates.<name>]`,
+  `[crate-roots]`). Old-style flat files are rejected with an error, see docs/CONFIGURATION.md
+- Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
+- Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be comparable in Go
+- Support `Box<T>` and recursive enums and records
+
 ### v0.7.1+v0.31.0
 - Fix async error propagation for RustBuffer-backed Go returns
 

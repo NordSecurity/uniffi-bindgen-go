@@ -434,6 +434,8 @@ impl GoCodeOracle {
             Type::CallbackInterface { name, .. } => {
                 Box::new(callback_interface::CallbackInterfaceCodeType::new(name))
             }
+            Type::Box { inner_type } => self.create_code_type(*inner_type, ci),
+            Type::Set { inner_type } => Box::new(compounds::SetCodeType::new(*inner_type, ci)),
         }
     }
 

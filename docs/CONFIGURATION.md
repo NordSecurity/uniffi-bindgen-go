@@ -1,10 +1,40 @@
 # Configuration options
 
-It's possible to configure some settings by passing `--config` argument to the generator. All
-configuration keys are defined in `bindings.go` section.
-```bash
-uniffi-bindgen-go path/to/definitions.udl --config path/to/uniffi.toml
+Go bindings are configured in the `bindings.go` section of a crate's `uniffi.toml`, which lives
+next to the crate's `Cargo.toml`:
+```toml
+[bindings.go]
+package_name = "mypackage"
 ```
+
+Settings can also be passed with the `--config` argument, which takes a UniFFI
+[global config file](https://github.com/mozilla/uniffi-rs/blob/v0.32.2/docs/manual/src/configuration.md#global-configuration):
+```bash
+uniffi-bindgen-go path/to/libmycrate.so --config path/to/global.toml
+```
+```toml
+# Applied to every crate, below the crate's own uniffi.toml.
+[defaults.bindings.go]
+go_mod = "example.com/myproject/bindings"
+
+# Applied to one crate, on top of the crate's own uniffi.toml.
+[crates.my_crate.bindings.go]
+package_name = "mycrate"
+
+# Optional: where to find crates' uniffi.toml (and UDL) files, relative to this file.
+[crate-roots]
+my_crate = "../my_crate"
+```
+
+## Migrating from v0.7.x and older
+
+Before v0.8.0 (UniFFI v0.32), `--config` took a flat file with the same layout as a
+`uniffi.toml`, merged on top of every crate's own config. Such files are now rejected with an
+error. Move their contents under `[crates.<crate_name>]` to keep them taking precedence over the
+crate's `uniffi.toml`, or under `[defaults]` if they only provide defaults: `[bindings.go]`
+becomes `[crates.<crate_name>.bindings.go]` or `[defaults.bindings.go]`.
+
+## Options
 
 - `package_name` - override the go package name.
 
