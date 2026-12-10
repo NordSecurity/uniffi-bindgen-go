@@ -5,6 +5,7 @@
 package binding_tests
 
 import (
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/NordSecurity/uniffi-bindgen-go/binding_tests/generated/objects"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestObject0(t *testing.T) {
@@ -190,4 +192,45 @@ func TestAsyncFailureReturningRustBufferPropagatesError(t *testing.T) {
 	result, err = objects.FallibleStringAsync(false)
 	assert.NoError(t, err)
 	assert.Equal(t, "all-good", result)
+}
+
+type goGreeter struct {
+	prefix string
+}
+
+func (g goGreeter) Greet(name string) string {
+	return g.prefix + name
+}
+
+func TestForeignOnlyTrait(t *testing.T) {
+	greeter := goGreeter{prefix: "Hello, "}
+	assert.Equal(t, "Hello, Go", objects.GreetWith(greeter, "Go"))
+
+	// The handle passed to Rust comes back as the original Go object.
+	back := objects.RoundtripGreeter(greeter)
+	assert.Equal(t, "Hello, again", back.Greet("again"))
+	assert.Equal(t, greeter, back)
+}
+
+type goShouter struct{}
+
+func (goShouter) Shout(message string) string {
+	return message + "?!"
+}
+
+func TestRustAndForeignTrait(t *testing.T) {
+	rustShouter := objects.RustShouter()
+	assert.Equal(t, "HEY!", rustShouter.Shout("hey"))
+	assert.Equal(t, "HEY!", objects.ShoutWith(rustShouter, "hey"))
+	assert.Equal(t, "hey?!", objects.ShoutWith(goShouter{}, "hey"))
+}
+
+func TestExcludedItemsAreNotGenerated(t *testing.T) {
+	assert.True(t, objects.NewPartiallyExcluded().KeptMethod())
+
+	source, err := os.ReadFile("generated/objects/objects.go")
+	require.NoError(t, err)
+	assert.Contains(t, string(source), ") KeptMethod(")
+	assert.NotContains(t, string(source), "func ExcludedFunction(")
+	assert.NotContains(t, string(source), ") ExcludedMethod(")
 }

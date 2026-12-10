@@ -69,3 +69,11 @@ precedence over the crate's `uniffi.toml`, or under `[defaults]` if they only pr
 - `go_mod` (optional) - Specify the go module for the final package, used as imports source for external types.
 
 - `c_module_filename`(optional) - override the name of the `C` module (`.h` and `.c`)
+
+- `exclude` (optional) - items to leave out of the generated bindings. Entries name a top-level
+    function (`my_function`), a type (`MyRecord`, `MyEnum`, `MyObject`, `MyCallbackInterface`), or a
+    constructor or method of a type (`MyObject.my_method`). Use the names as defined in Rust or UDL.
+    ```toml
+    [bindings.go]
+    exclude = ["internal_helper", "MyObject.debug_dump"]
+    ```

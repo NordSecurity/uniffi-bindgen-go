@@ -1,0 +1,2 @@
+[bindings.go]
+exclude = ["excluded_function", "PartiallyExcluded.excluded_method"]

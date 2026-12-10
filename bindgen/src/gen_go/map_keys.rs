@@ -1,0 +1,348 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+//! `HashMap<K, V>` is generated as `map[K]V` and `HashSet<T>` as `map[T]struct{}`, and Go map keys
+//! must be comparable. Reject key and element types whose Go representation isn't, rather than
+//! generating Go code that doesn't compile (or, for enums with fields, panics at runtime).
+
+use std::collections::{BTreeSet, HashSet};
+
+use anyhow::{bail, Result};
+use uniffi_bindgen::{
+    interface::{AsType, Field, Type},
+    ComponentInterface,
+};
+
+use super::{Config, GoCodeOracle};
+
+pub fn check_map_keys(config: &Config, ci: &ComponentInterface) -> Result<()> {
+    let problems: BTreeSet<String> = ci
+        .iter_local_types()
+        .filter_map(|ty| {
+            let (kind, key) = match ty {
+                Type::Set { inner_type } => ("HashSet element", inner_type),
+                Type::Map { key_type, .. } => ("HashMap key", key_type),
+                _ => return None,
+            };
+            let reason = non_comparable(key, config, ci, &mut HashSet::new())?;
+            Some(format!("  - {kind} in `{}`: {reason}", go_type(ty, ci)))
+        })
+        .collect();
+
+    if problems.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "cannot generate Go bindings for `{}`: Go map keys must be comparable\n{}\n\
+        Go slices and maps aren't comparable, and neither are structs that contain them. \
+        For an enum with fields the Go code compiles, but panics at runtime when such a value is \
+        hashed. Use a `Vec` instead of a `HashSet` or `HashMap` for these types in the exported \
+        Rust API.",
+        ci.namespace(),
+        problems.into_iter().collect::<Vec<_>>().join("\n"),
+    )
+}
+
+/// Why Go can't use values of `ty` as map keys, or `None` if it can.
+///
+/// `seen` holds the records and enums already being checked, which stops recursive types from
+/// looping forever.
+fn non_comparable(
+    ty: &Type,
+    config: &Config,
+    ci: &ComponentInterface,
+    seen: &mut HashSet<String>,
+) -> Option<String> {
+    // External types are defined in another crate's bindings, whose shape we can't see here.
+    if ci.is_external(ty) {
+        return None;
+    }
+    match ty {
+        Type::Bytes | Type::Sequence { .. } => {
+            Some(format!("Go type `{}` is a slice", go_type(ty, ci)))
+        }
+        Type::Map { .. } | Type::Set { .. } => {
+            Some(format!("Go type `{}` is a map", go_type(ty, ci)))
+        }
+        Type::Box { inner_type } => non_comparable(inner_type, config, ci, seen),
+        Type::Custom { name, builtin, .. } => {
+            // A configured custom type can be any Go type, so leave it to the Go compiler.
+            if config.custom_types.contains_key(name) {
+                return None;
+            }
+            non_comparable(builtin, config, ci, seen)
+                .map(|reason| format!("custom type `{name}`: {reason}"))
+        }
+        Type::Record { name, .. } => {
+            if !seen.insert(name.clone()) {
+                return None;
+            }
+            let record = ci.get_record_definition(name)?;
+            first_non_comparable_field(record.fields(), config, ci, seen)
+                .map(|(field, reason)| format!("field `{name}.{field}`: {reason}"))
+        }
+        Type::Enum { name, .. } => {
+            // Errors are generated as pointers.
+            if ci.is_name_used_as_error(name) || !seen.insert(name.clone()) {
+                return None;
+            }
+            let enum_ = ci.get_enum_definition(name)?;
+            enum_.variants().iter().find_map(|variant| {
+                first_non_comparable_field(variant.fields(), config, ci, seen).map(
+                    |(field, reason)| {
+                        format!(
+                            "variant `{name}::{}` field `{field}`: {reason}",
+                            variant.name()
+                        )
+                    },
+                )
+            })
+        }
+        // Numbers, booleans, strings, `time.Time` and `time.Duration`, and the pointers and
+        // interfaces generated for optionals, objects and callback interfaces.
+        _ => None,
+    }
+}
+
+fn first_non_comparable_field(
+    fields: &[Field],
+    config: &Config,
+    ci: &ComponentInterface,
+    seen: &mut HashSet<String>,
+) -> Option<(String, String)> {
+    fields.iter().enumerate().find_map(|(i, field)| {
+        let reason = non_comparable(&field.as_type(), config, ci, seen)?;
+        let name = match field.name() {
+            "" => i.to_string(),
+            name => name.to_string(),
+        };
+        Some((name, reason))
+    })
+}
+
+fn go_type(ty: &Type, ci: &ComponentInterface) -> String {
+    GoCodeOracle.find(ty, ci).type_label(ci)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uniffi_meta::{
+        EnumMetadata, EnumShape, FieldMetadata, FnMetadata, FnParamMetadata, Metadata,
+        MetadataGroup, NamespaceMetadata, RecordMetadata, VariantMetadata,
+    };
+
+    const MODULE: &str = "keys";
+
+    fn check(items: impl IntoIterator<Item = Metadata>) -> Result<()> {
+        let mut group = MetadataGroup {
+            namespace: NamespaceMetadata {
+                crate_name: MODULE.into(),
+                name: MODULE.into(),
+            },
+            namespace_docstring: None,
+            items: Default::default(),
+        };
+        for item in items {
+            group.add_item(item);
+        }
+        let ci = ComponentInterface::from_metadata(group).unwrap();
+        check_map_keys(&Config::default(), &ci)
+    }
+
+    fn func(name: &str, arg: Type) -> Metadata {
+        Metadata::Func(FnMetadata {
+            module_path: MODULE.into(),
+            name: name.into(),
+            orig_name: None,
+            is_async: false,
+            inputs: vec![FnParamMetadata::simple("arg", arg)],
+            return_type: None,
+            throws: None,
+            checksum: None,
+            docstring: None,
+        })
+    }
+
+    fn field(name: &str, ty: Type) -> FieldMetadata {
+        FieldMetadata {
+            name: name.into(),
+            orig_name: None,
+            ty,
+            default: None,
+            docstring: None,
+        }
+    }
+
+    fn record(name: &str, fields: Vec<FieldMetadata>) -> Metadata {
+        Metadata::Record(RecordMetadata {
+            module_path: MODULE.into(),
+            name: name.into(),
+            orig_name: None,
+            remote: false,
+            fields,
+            docstring: None,
+        })
+    }
+
+    fn enum_(name: &str, variants: Vec<(&str, Vec<FieldMetadata>)>) -> Metadata {
+        Metadata::Enum(EnumMetadata {
+            module_path: MODULE.into(),
+            name: name.into(),
+            orig_name: None,
+            shape: EnumShape::Enum,
+            remote: false,
+            variants: variants
+                .into_iter()
+                .map(|(name, fields)| VariantMetadata {
+                    name: name.into(),
+                    orig_name: None,
+                    discr: None,
+                    fields,
+                    docstring: None,
+                })
+                .collect(),
+            discr_type: None,
+            non_exhaustive: false,
+            docstring: None,
+        })
+    }
+
+    fn set(inner: Type) -> Type {
+        Type::Set {
+            inner_type: Box::new(inner),
+        }
+    }
+
+    fn map(key: Type, value: Type) -> Type {
+        Type::Map {
+            key_type: Box::new(key),
+            value_type: Box::new(value),
+        }
+    }
+
+    fn named(name: &str, record: bool) -> Type {
+        let (module_path, name) = (MODULE.to_string(), name.to_string());
+        if record {
+            Type::Record { module_path, name }
+        } else {
+            Type::Enum { module_path, name }
+        }
+    }
+
+    fn boxed(inner: Type) -> Type {
+        Type::Box {
+            inner_type: Box::new(inner),
+        }
+    }
+
+    fn optional(inner: Type) -> Type {
+        Type::Optional {
+            inner_type: Box::new(inner),
+        }
+    }
+
+    #[test]
+    fn accepts_comparable_keys() {
+        check([
+            func("strings", set(Type::String)),
+            func("bytes_values", map(Type::UInt32, Type::Bytes)),
+            // Optionals are pointers, which Go compares by address.
+            func("optional", set(optional(Type::Bytes))),
+            record(
+                "Point",
+                vec![
+                    field("x", Type::Int32),
+                    field("label", optional(Type::Bytes)),
+                ],
+            ),
+            func("points", set(named("Point", true))),
+            enum_("Color", vec![("Red", vec![]), ("Green", vec![])]),
+            func("colors", set(named("Color", false))),
+            enum_(
+                "Expr",
+                vec![
+                    ("Lit", vec![field("value", Type::Int64)]),
+                    ("Neg", vec![field("inner", boxed(named("Expr", false)))]),
+                ],
+            ),
+            func("exprs", set(named("Expr", false))),
+        ])
+        .unwrap();
+    }
+
+    #[test]
+    fn rejects_slice_and_map_keys() {
+        let err = check([
+            func("bytes", set(Type::Bytes)),
+            func(
+                "lists",
+                map(
+                    Type::Sequence {
+                        inner_type: Box::new(Type::String),
+                    },
+                    Type::String,
+                ),
+            ),
+            func("nested", set(set(Type::String))),
+        ])
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("HashSet element in `map[[]byte]struct{}`: Go type `[]byte` is a slice")
+        );
+        assert!(err.contains("HashMap key in `map[[]string]string`: Go type `[]string` is a slice"));
+        assert!(err.contains("HashSet element in `map[map[string]struct{}]struct{}`: Go type `map[string]struct{}` is a map"));
+    }
+
+    #[test]
+    fn rejects_records_containing_slices() {
+        let err = check([
+            record("Inner", vec![field("data", Type::Bytes)]),
+            record(
+                "Outer",
+                vec![
+                    field("id", Type::UInt8),
+                    field("inner", named("Inner", true)),
+                ],
+            ),
+            func("outers", set(named("Outer", true))),
+        ])
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains(
+            "HashSet element in `map[Outer]struct{}`: field `Outer.inner`: \
+            field `Inner.data`: Go type `[]byte` is a slice"
+        ));
+    }
+
+    #[test]
+    fn rejects_enums_with_slice_fields() {
+        let err = check([
+            enum_(
+                "Shape",
+                vec![
+                    ("Dot", vec![]),
+                    ("Group", vec![field("parts", boxed(named("Shape", false)))]),
+                    (
+                        "Polygon",
+                        vec![field(
+                            "",
+                            Type::Sequence {
+                                inner_type: Box::new(Type::Int32),
+                            },
+                        )],
+                    ),
+                ],
+            ),
+            func("shapes", map(named("Shape", false), Type::String)),
+        ])
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains(
+            "HashMap key in `map[Shape]string`: variant `Shape::Polygon` field `0`: \
+            Go type `[]int32` is a slice"
+        ));
+    }
+}

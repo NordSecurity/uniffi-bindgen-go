@@ -78,6 +78,11 @@ impl uniffi_bindgen::BindingGenerator for BindingGeneratorGo {
         components: &mut Vec<uniffi_bindgen::Component<Self::Config>>,
     ) -> anyhow::Result<()> {
         for component in components {
+            // Must happen before `derive_ffi_funcs`, so excluded items get no FFI declarations.
+            uniffi_bindgen::interface::apply_exclusions(
+                &mut component.ci,
+                component.config.bindings.go.exclude(),
+            );
             component.config.bindings.go.update_from_ci(&component.ci);
             if let Some(name) = &settings.cdylib {
                 component.config.bindings.go.update_from_cdylib_name(name);

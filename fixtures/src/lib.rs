@@ -44,4 +44,5 @@ mod uniffi_fixtures {
     uniffi_go_boxed_types::uniffi_reexport_scaffolding!();
     uniffi_go_empty_string_and_bytes::uniffi_reexport_scaffolding!();
     uniffi_go_borrowed_bytes::uniffi_reexport_scaffolding!();
+    uniffi_go_proc_macro_types::uniffi_reexport_scaffolding!();
 }

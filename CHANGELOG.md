@@ -10,7 +10,12 @@
 - Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
 - Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be usable as a Go
   map key: generation fails for elements that hold a `Vec`, bytes, `HashMap` or `HashSet` by value
+- Fail generation with a clear error when a `HashSet` element or `HashMap` key type isn't comparable
+  in Go (e.g. `Vec<u8>`, or a record or enum containing a `Vec` or `HashMap`), instead of emitting
+  Go code that doesn't compile or panics at runtime
 - Support `Box<T>` and recursive enums and records
+- Add the `exclude` config option to leave functions, types, constructors and methods out of the bindings
+- Support foreign-only trait interfaces (`#[uniffi::export(foreign)]`)
 
 ### v0.7.1+v0.31.0
 - Fix async error propagation for RustBuffer-backed Go returns

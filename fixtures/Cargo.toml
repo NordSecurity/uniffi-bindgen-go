@@ -54,3 +54,4 @@ uniffi-go-fixture-objects = { path = "objects" }
 uniffi-go-fixture-boxed-types = { path = "boxed-types" }
 uniffi-go-fixture-empty-string-and-bytes = { path = "empty_string_and_bytes"}
 uniffi-go-fixture-borrowed-bytes = { path = "borrowed-bytes" }
+uniffi-go-fixture-proc-macro-types = { path = "proc-macro-types" }

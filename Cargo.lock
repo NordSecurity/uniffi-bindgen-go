@@ -1550,6 +1550,7 @@ dependencies = [
  "uniffi-go-fixture-issue45",
  "uniffi-go-fixture-name-case",
  "uniffi-go-fixture-objects",
+ "uniffi-go-fixture-proc-macro-types",
 ]
 
 [[package]]
@@ -1902,6 +1903,13 @@ dependencies = [
  "uniffi 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "uniffi_build 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "uniffi_macros 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
+]
+
+[[package]]
+name = "uniffi-go-fixture-proc-macro-types"
+version = "1.0.0"
+dependencies = [
+ "uniffi 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
