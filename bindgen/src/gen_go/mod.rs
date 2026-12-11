@@ -194,6 +194,19 @@ impl Config {
     }
 }
 
+/// Every type the bindings need helper code for, local and external.
+///
+/// UniFFI's own list misses the types nested in a boxed compound type: for `Box<Vec<u32>>` it has
+/// `Vec<u32>` but not `u32`. The converter of a compound type calls the converters of its inner
+/// types, so add those back.
+fn known_types(ci: &ComponentInterface) -> BTreeSet<Type> {
+    ci.iter_local_types()
+        .chain(ci.iter_external_types())
+        .flat_map(Type::iter_types)
+        .cloned()
+        .collect()
+}
+
 #[derive(Template)]
 #[template(syntax = "go", escape = "none", path = "wrapper.go")]
 pub struct GoWrapper<'a> {
@@ -221,16 +234,14 @@ impl<'a> GoWrapper<'a> {
     }
 
     pub fn initialization_fns(&self) -> Vec<String> {
-        self.ci
-            .iter_local_types()
-            .map(|t| GoCodeOracle.find(t, &self.ci))
+        let types = known_types(self.ci);
+        let (local, external): (Vec<_>, Vec<_>) =
+            types.iter().partition(|t| !self.ci.is_external(t));
+        local
+            .into_iter()
+            .chain(external)
+            .map(|t| GoCodeOracle.find(t, self.ci))
             .filter_map(|t| t.initialization_fn())
-            .chain(
-                self.ci
-                    .iter_external_types()
-                    .map(|t| GoCodeOracle.find(t, &self.ci))
-                    .filter_map(|t| t.initialization_fn()),
-            )
             .collect()
     }
 }
@@ -593,6 +604,9 @@ pub struct TypeRenderer<'a> {
 
     ci: &'a ComponentInterface,
 
+    // The types to render helper code for, see `known_types()`
+    types: BTreeSet<Type>,
+
     // Track included modules for the `include_once()` macro
     include_once_names: RefCell<HashSet<String>>,
 
@@ -605,9 +619,18 @@ impl<'a> TypeRenderer<'a> {
         Self {
             config,
             ci,
+            types: known_types(ci),
             include_once_names: RefCell::new(HashSet::new()),
             imports: RefCell::new(BTreeSet::new()),
         }
+    }
+
+    fn iter_local_types(&self) -> impl Iterator<Item = &Type> {
+        self.types.iter().filter(|t| !self.ci.is_external(t))
+    }
+
+    fn iter_external_types(&self) -> impl Iterator<Item = &Type> {
+        self.types.iter().filter(|t| self.ci.is_external(t))
     }
 
     // Helper for the including a template, but only once.
@@ -652,6 +675,52 @@ impl<'a> TypeRenderer<'a> {
         match self.ci.is_name_used_as_error(&name) {
             true => format!("*{name}"),
             false => name.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uniffi_meta::{FnMetadata, FnParamMetadata, Metadata, MetadataGroup, NamespaceMetadata};
+
+    #[test]
+    fn known_types_include_types_nested_in_a_boxed_compound() {
+        let sequence = Type::Sequence {
+            inner_type: Box::new(Type::UInt32),
+        };
+        let optional = Type::Optional {
+            inner_type: Box::new(sequence.clone()),
+        };
+        let mut group = MetadataGroup {
+            namespace: NamespaceMetadata {
+                crate_name: "boxed".into(),
+                name: "boxed".into(),
+            },
+            namespace_docstring: None,
+            items: Default::default(),
+        };
+        group.add_item(Metadata::Func(FnMetadata {
+            module_path: "boxed".into(),
+            name: "take".into(),
+            orig_name: None,
+            is_async: false,
+            inputs: vec![FnParamMetadata::simple(
+                "arg",
+                Type::Box {
+                    inner_type: Box::new(optional.clone()),
+                },
+            )],
+            return_type: None,
+            throws: None,
+            checksum: None,
+            docstring: None,
+        }));
+        let ci = ComponentInterface::from_metadata(group).unwrap();
+
+        let types = known_types(&ci);
+        for ty in [optional, sequence, Type::UInt32] {
+            assert!(types.contains(&ty), "missing {ty:?}");
         }
     }
 }

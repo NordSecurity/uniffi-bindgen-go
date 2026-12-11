@@ -1,0 +1,13 @@
+[package]
+name = "uniffi-go-fixture-boxed-types"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+name = "uniffi_go_boxed_types"
+
+[dependencies]
+thiserror = "1.0"
+uniffi.workspace = true

@@ -1542,6 +1542,7 @@ dependencies = [
  "uniffi-fixture-trait-methods",
  "uniffi-fixture-type-limits",
  "uniffi-go-fixture-borrowed-bytes",
+ "uniffi-go-fixture-boxed-types",
  "uniffi-go-fixture-destroy",
  "uniffi-go-fixture-empty-string-and-bytes",
  "uniffi-go-fixture-errors",
@@ -1817,6 +1818,14 @@ dependencies = [
 
 [[package]]
 name = "uniffi-go-fixture-borrowed-bytes"
+version = "1.0.0"
+dependencies = [
+ "thiserror 1.0.69",
+ "uniffi 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
+]
+
+[[package]]
+name = "uniffi-go-fixture-boxed-types"
 version = "1.0.0"
 dependencies = [
  "thiserror 1.0.69",

@@ -2,7 +2,11 @@
 - **BREAKING** Upgrade to `uniffi-rs` v0.32.2
 - **BREAKING** Bump MSRV to 1.91
 - **BREAKING** `--config` now takes a UniFFI global config file (`[defaults]`, `[crates.<name>]`,
-  `[crate-roots]`). Old-style flat files are rejected with an error, see docs/CONFIGURATION.md
+  `[crate-roots]`). Files with any other top-level section, such as an old-style `[bindings.go]`,
+  are rejected with an error, see docs/CONFIGURATION.md
+- **BREAKING** Byte arguments taken by reference must be spelled `&[u8]`. Other spellings, such as
+  `&Vec<u8>`, compile but crash at runtime: UniFFI v0.32 picks the Rust-side FFI type from the
+  literal syntax, and its metadata doesn't say which one it picked
 - Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
 - Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be comparable in Go
 - Support `Box<T>` and recursive enums and records
