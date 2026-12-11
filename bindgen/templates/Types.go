@@ -4,7 +4,7 @@
 
 {%- import "macros.go" as go %}
 
-{%- for type_ in ci.iter_local_types() %}
+{%- for type_ in self.iter_local_types() %}
 {%- let type_name = type_|type_name(ci) %}
 {%- let ffi_converter_name = type_|ffi_converter_name(ci) %}
 {%- let ffi_converter_instance = type_|ffi_converter_instance(ci) %}
@@ -94,7 +94,7 @@
 {%- endmatch %}
 {%- endfor %}
 
-{%- for type_ in ci.iter_external_types() %}
+{%- for type_ in self.iter_external_types() %}
 {%- let type_name = type_|type_name(ci) %}
 {%- let ffi_converter_name = type_|ffi_converter_name(ci) %}
 {%- let ffi_converter_instance = type_|ffi_converter_instance(ci) %}
