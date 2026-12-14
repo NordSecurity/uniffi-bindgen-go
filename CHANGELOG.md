@@ -8,7 +8,8 @@
   `&Vec<u8>`, compile but crash at runtime: UniFFI v0.32 picks the Rust-side FFI type from the
   literal syntax, and its metadata doesn't say which one it picked
 - Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
-- Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be comparable in Go
+- Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be usable as a Go
+  map key: generation fails for elements that hold a `Vec`, bytes, `HashMap` or `HashSet` by value
 - Support `Box<T>` and recursive enums and records
 
 ### v0.7.1+v0.31.0
