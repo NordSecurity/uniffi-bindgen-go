@@ -28,15 +28,15 @@ struct Cli {
 
     /// Path to an optional UniFFI global config file.
     ///
-    /// `[defaults]` is applied below each crate's own `uniffi.toml`, `[crates.<name>]` is applied
-    /// on top of it, and `[crate-roots]` maps crate names to their source directories.
-    /// See docs/CONFIGURATION.md.
+    /// `[defaults]` provides fallback values that each crate's own `uniffi.toml` overrides,
+    /// `[crates.<name>]` overrides that crate's `uniffi.toml`, and `[crate-roots]` maps crate
+    /// names to their source directories. See docs/CONFIGURATION.md.
     #[clap(long, short)]
     config: Option<Utf8PathBuf>,
 
     /// Compatibility flag for older invocations.
     ///
-    /// UniFFI v0.31.0 auto-detects whether `source` is a UDL file or a library.
+    /// UniFFI auto-detects whether `source` is a UDL file or a library.
     #[clap(long = "library")]
     library_mode: bool,
 
@@ -137,15 +137,39 @@ fn full_bindings_path(config: &gen_go::Config, out_dir: &Utf8Path) -> Utf8PathBu
 }
 
 /// Load a UniFFI global config file passed via `--config`.
+///
+/// UniFFI only prints a warning and ignores old-style flat config files, which would silently
+/// drop settings such as `go_mod` or `package_name`. Reject them with a migration hint instead.
 fn load_global_config(
     path: &Utf8Path,
     bindgen_paths: &mut BindgenPaths,
 ) -> anyhow::Result<GlobalConfig> {
+    let contents = fs::read_to_string(path)?;
+    ensure_global_config_format(&contents, path)?;
+
     let (global_config, crate_roots) = GlobalConfig::from_file(path)?;
     if let Some(layer) = crate_roots {
         bindgen_paths.add_layer(layer);
     }
     Ok(global_config)
+}
+
+/// Mirrors the old-style detection in `uniffi_bindgen::GlobalConfig::from_file`.
+fn ensure_global_config_format(contents: &str, path: &Utf8Path) -> anyhow::Result<()> {
+    let table: toml::value::Table =
+        toml::from_str(contents).with_context(|| format!("parse toml: {path}"))?;
+    let is_global_config = ["defaults", "crates", "crate-roots"]
+        .iter()
+        .any(|key| table.contains_key(*key));
+    if !table.is_empty() && !is_global_config {
+        anyhow::bail!(
+            "{path} looks like an old-style flat uniffi.toml override, which is no longer \
+            supported by --config. Move its contents under `[defaults]` (e.g. `[bindings.go]` \
+            becomes `[defaults.bindings.go]`), or under `[crates.<crate_name>]` to take \
+            precedence over the crate's own uniffi.toml. See docs/CONFIGURATION.md."
+        );
+    }
+    Ok(())
 }
 
 pub fn main() -> anyhow::Result<()> {
@@ -203,4 +227,27 @@ pub fn main() -> anyhow::Result<()> {
     uniffi_bindgen::BindingGenerator::write_bindings(&binding_gen, &settings, &components)?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check(contents: &str) -> anyhow::Result<()> {
+        ensure_global_config_format(contents, Utf8Path::new("uniffi.toml"))
+    }
+
+    #[test]
+    fn accepts_global_config_files() {
+        check("").unwrap();
+        check("[defaults.bindings.go]\ngo_mod = \"example.com/m\"\n").unwrap();
+        check("[crates.my_crate.bindings.go]\npackage_name = \"pkg\"\n").unwrap();
+        check("[crate-roots]\nmy_crate = \"../my_crate\"\n").unwrap();
+    }
+
+    #[test]
+    fn rejects_old_style_flat_config_files() {
+        let err = check("[bindings.go]\ngo_mod = \"example.com/m\"\n").unwrap_err();
+        assert!(err.to_string().contains("[defaults.bindings.go]"));
+    }
 }

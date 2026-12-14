@@ -13,24 +13,30 @@ Settings can also be passed with the `--config` argument, which takes a UniFFI
 uniffi-bindgen-go path/to/libmycrate.so --config path/to/global.toml
 ```
 ```toml
-# Applied to every crate, below the crate's own uniffi.toml.
+# Fallback values for every crate. A crate's own uniffi.toml overrides these.
 [defaults.bindings.go]
 go_mod = "example.com/myproject/bindings"
 
-# Applied to one crate, on top of the crate's own uniffi.toml.
+# Overrides for the crate `my_crate`. These win over that crate's own uniffi.toml.
 [crates.my_crate.bindings.go]
 package_name = "mycrate"
 
-# Optional: where to find crates' uniffi.toml (and UDL) files, relative to this file.
+# Optional: the directory of each crate (the one holding its uniffi.toml and src/*.udl),
+# relative to this file. Use it for crates that `cargo metadata` can't locate from the
+# current directory. An entry here also wins over the location `cargo metadata` reports.
 [crate-roots]
 my_crate = "../my_crate"
 ```
 
+Settings are merged per key, so a crate can take `go_mod` from `[defaults]`, other settings from
+its own `uniffi.toml` and `package_name` from `[crates.my_crate]`. Crate names are written with
+underscores, as in Rust code (`my_crate`, not `my-crate`).
+
 ## Migrating from v0.7.x and older
 
 Before v0.8.0 (UniFFI v0.32), `--config` took a flat file with the same layout as a
-`uniffi.toml`, merged on top of every crate's own config. UniFFI now ignores such files with a
-warning. Move their contents under `[crates.<crate_name>]` to keep them taking precedence over the
+`uniffi.toml`, merged on top of every crate's own config. Such files are now rejected with an
+error. Move their contents under `[crates.<crate_name>]` to keep them taking precedence over the
 crate's `uniffi.toml`, or under `[defaults]` if they only provide defaults: `[bindings.go]`
 becomes `[crates.<crate_name>.bindings.go]` or `[defaults.bindings.go]`.
 
