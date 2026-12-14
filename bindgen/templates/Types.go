@@ -81,6 +81,9 @@
 {%- when Type::Map { key_type, value_type } %}
 {% include "MapTemplate.go" %}
 
+{%- when Type::Set { inner_type } %}
+{% include "SetTemplate.go" %}
+
 {%- when Type::CallbackInterface { name, module_path } %}
 {% include "CallbackInterfaceTemplate.go" %}
 
