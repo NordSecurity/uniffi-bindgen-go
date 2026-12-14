@@ -29,8 +29,8 @@ my_crate = "../my_crate"
 ## Migrating from v0.7.x and older
 
 Before v0.8.0 (UniFFI v0.32), `--config` took a flat file with the same layout as a
-`uniffi.toml`, merged on top of every crate's own config. UniFFI now ignores such files with a
-warning. Move their contents under `[crates.<crate_name>]` to keep them taking precedence over the
+`uniffi.toml`, merged on top of every crate's own config. Such files are now rejected with an
+error. Move their contents under `[crates.<crate_name>]` to keep them taking precedence over the
 crate's `uniffi.toml`, or under `[defaults]` if they only provide defaults: `[bindings.go]`
 becomes `[crates.<crate_name>.bindings.go]` or `[defaults.bindings.go]`.
 
