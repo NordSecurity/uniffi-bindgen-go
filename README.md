@@ -3,15 +3,15 @@
 Generate [UniFFI](https://github.com/mozilla/uniffi-rs) bindings for Go. `uniffi-bindgen-go` lives
 as a separate project from `uniffi-go`, as per
 [uniffi-rs #1355](https://github.com/mozilla/uniffi-rs/issues/1355). Currently, `uniffi-bindgen-go`
-uses `uniffi-rs` version `0.31.0`.
+uses `uniffi-rs` version `0.32.2`.
 
 # How to install
 
-Minimum Rust version required to install `uniffi-bindgen-go` is `1.87`.
+Minimum Rust version required to install `uniffi-bindgen-go` is `1.91`.
 Newer Rust versions should also work fine.
 
 ```
-cargo install uniffi-bindgen-go --git https://github.com/NordSecurity/uniffi-bindgen-go --tag v0.7.1+v0.31.0
+cargo install uniffi-bindgen-go --git https://github.com/NordSecurity/uniffi-bindgen-go --tag v0.8.0+v0.32.2
 ```
 
 # How to generate bindings
@@ -36,10 +36,11 @@ Generated bindings require Go 1.19 or later to compile.
 
 # Configuration options
 
-It's possible to [configure some settings](docs/CONFIGURATION.md) by passing `--config` argument to
-the generator
+Settings are read from the `[bindings.go]` section of each crate's `uniffi.toml`. They can also be
+passed with the `--config` argument, which takes a UniFFI global config file. See
+[configuration options](docs/CONFIGURATION.md).
 ```bash
-uniffi-bindgen-go path/to/definitions.udl --config path/to/uniffi.toml
+uniffi-bindgen-go path/to/definitions.udl --config path/to/global.toml
 ```
 
 # Versioning
@@ -67,6 +68,7 @@ The table shows the `uniffi-rs` version targeted by each published `uniffi-bindg
 
 | uniffi-bindgen-go version                | uniffi-rs version                                |
 |------------------------------------------|--------------------------------------------------|
+| v0.8.0                                   | v0.32.2                                          |
 | v0.7.0                                   | v0.31.0                                          |
 | v0.6.0                                   | v0.30.0                                          |
 | v0.5.0                                   | v0.29.5                                          |

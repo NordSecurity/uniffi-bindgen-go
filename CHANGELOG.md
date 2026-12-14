@@ -1,3 +1,10 @@
+### v0.8.0+v0.32.2
+- **BREAKING** Upgrade to `uniffi-rs` v0.32.2
+- **BREAKING** Bump MSRV to 1.91
+- **BREAKING** `--config` now takes a UniFFI global config file (`[defaults]`, `[crates.<name>]`,
+  `[crate-roots]`), see docs/CONFIGURATION.md
+- Add `HashSet<T>` support, mapped to `map[T]struct{}`
+
 ### v0.7.1+v0.31.0
 - Fix async error propagation for RustBuffer-backed Go returns
 
