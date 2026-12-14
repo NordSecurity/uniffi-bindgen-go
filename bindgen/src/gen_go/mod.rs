@@ -21,6 +21,7 @@ mod compounds;
 mod custom;
 mod enum_;
 mod external;
+mod hashable;
 mod miscellany;
 mod object;
 mod primitives;
@@ -246,7 +247,35 @@ impl<'a> GoWrapper<'a> {
     }
 }
 
+/// Fail on every `HashSet<T>` whose element type Go can't use as a map key, instead of
+/// generating bindings that don't compile or that panic when they read such a set.
+fn check_set_element_types(config: &Config, ci: &ComponentInterface) -> Result<()> {
+    let unsupported: Vec<String> = known_types(ci)
+        .iter()
+        .filter_map(|ty| {
+            let Type::Set { inner_type } = ty else {
+                return None;
+            };
+            let reason = hashable::unhashable_reason(inner_type, ci, config)?;
+            let set = GoCodeOracle.find(ty, ci).type_label(ci);
+            Some(format!("\n  - `{set}`: {reason}"))
+        })
+        .collect();
+    if !unsupported.is_empty() {
+        anyhow::bail!(
+            "`{}` uses `HashSet`s that can't be generated. A Go set is a `map[T]struct{{}}`, \
+            and these element types can't be Go map keys:{}\n\
+            Use a `Vec` instead, or an element type that holds no `Vec`, bytes, `HashMap` or \
+            `HashSet` by value.",
+            ci.namespace(),
+            unsupported.concat()
+        );
+    }
+    Ok(())
+}
+
 pub fn generate_go_bindings(config: &Config, ci: &ComponentInterface) -> Result<(String, String)> {
+    check_set_element_types(config, ci)?;
     let header = BridgingHeader::new(config, ci)
         .render()
         .context("failed to render Go bridging header")?;
@@ -722,5 +751,51 @@ mod tests {
         for ty in [optional, sequence, Type::UInt32] {
             assert!(types.contains(&ty), "missing {ty:?}");
         }
+    }
+
+    fn ci_with_set_argument(element: Type) -> ComponentInterface {
+        let mut group = MetadataGroup {
+            namespace: NamespaceMetadata {
+                crate_name: "sets".into(),
+                name: "sets".into(),
+            },
+            namespace_docstring: None,
+            items: Default::default(),
+        };
+        group.add_item(Metadata::Func(FnMetadata {
+            module_path: "sets".into(),
+            name: "take".into(),
+            orig_name: None,
+            is_async: false,
+            inputs: vec![FnParamMetadata::simple(
+                "arg",
+                Type::Set {
+                    inner_type: Box::new(element),
+                },
+            )],
+            return_type: None,
+            throws: None,
+            checksum: None,
+            docstring: None,
+        }));
+        ComponentInterface::from_metadata(group).unwrap()
+    }
+
+    #[test]
+    fn accepts_sets_of_hashable_elements() {
+        let ci = ci_with_set_argument(Type::String);
+        check_set_element_types(&Config::default(), &ci).unwrap();
+    }
+
+    #[test]
+    fn rejects_sets_of_unhashable_elements() {
+        let ci = ci_with_set_argument(Type::Bytes);
+        let err = check_set_element_types(&Config::default(), &ci)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("\n  - `map[[]byte]struct{}`: `[]byte` is a slice\n"),
+            "{err}"
+        );
     }
 }
