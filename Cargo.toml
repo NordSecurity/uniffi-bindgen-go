@@ -1,5 +1,6 @@
 [workspace]
-resolver = "3"
+resolver = "2"
+rust-version = "1.90"
 members = [
     "bindgen",
     "fixtures",
@@ -7,11 +8,9 @@ members = [
     "fixtures/destroy",
     "fixtures/objects",
     "fixtures/name-case",
+    "fixtures/borrowed-bytes",
     "fixtures/regressions/*"
 ]
-
-[workspace.package]
-rust-version = "1.91"
 
 [workspace.dependencies]
 uniffi = "0.32.2"

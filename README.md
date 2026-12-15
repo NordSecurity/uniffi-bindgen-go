@@ -7,11 +7,11 @@ uses `uniffi-rs` version `0.32.2`.
 
 # How to install
 
-Minimum Rust version required to install `uniffi-bindgen-go` is `1.91`.
+Minimum Rust version required to install `uniffi-bindgen-go` is `1.90`.
 Newer Rust versions should also work fine.
 
 ```
-cargo install uniffi-bindgen-go --git https://github.com/NordSecurity/uniffi-bindgen-go --tag v0.8.0+v0.32.2
+cargo install uniffi-bindgen-go --git https://github.com/NordSecurity/uniffi-bindgen-go --tag v0.8.0+v0.32.2 --locked
 ```
 
 # How to generate bindings
