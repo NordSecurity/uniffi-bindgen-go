@@ -1,0 +1,33 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+
+// The UDL half of the fixture. It declares the same API as the proc-macro half in `lib.rs`,
+// with `[ByRef] bytes` arguments where the proc-macro half takes `&[u8]`.
+
+namespace borrowed_bytes {
+    u32 udl_borrowed_len([ByRef] bytes data);
+
+    u64 udl_borrowed_sum([ByRef] bytes data);
+
+    bytes udl_borrowed_copy([ByRef] bytes data);
+
+    // Mixes borrowed and owned byte arguments in a single call.
+    bytes udl_borrowed_concat([ByRef] bytes prefix, bytes middle, [ByRef] bytes suffix);
+
+    [Throws=UdlBorrowedBytesError]
+    u8 udl_borrowed_first([ByRef] bytes data);
+};
+
+[Error]
+enum UdlBorrowedBytesError {
+    "Empty",
+};
+
+interface UdlByteCounter {
+    constructor([ByRef] bytes initial);
+
+    u64 add([ByRef] bytes data);
+
+    u64 total();
+};

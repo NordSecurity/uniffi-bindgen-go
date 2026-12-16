@@ -86,3 +86,47 @@ func TestBorrowedBytesConcurrentWithGC(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+// The tests below call the UDL half of the fixture, where the same API is declared with
+// `[ByRef] bytes` arguments. They repeat the cheap tests; the large-slice and GC stress
+// tests are left to the proc-macro half, as the Go-side lowering is the same code for both.
+
+func TestBorrowedBytesUdlFunctions(t *testing.T) {
+	data := []byte{1, 2, 3, 250}
+	assert.Equal(t, uint32(4), borrowed_bytes.UdlBorrowedLen(data))
+	assert.Equal(t, uint64(256), borrowed_bytes.UdlBorrowedSum(data))
+	assert.Equal(t, data, borrowed_bytes.UdlBorrowedCopy(data))
+}
+
+func TestBorrowedBytesUdlEmpty(t *testing.T) {
+	assert.Equal(t, uint32(0), borrowed_bytes.UdlBorrowedLen(nil))
+	assert.Equal(t, uint32(0), borrowed_bytes.UdlBorrowedLen([]byte{}))
+	assert.Empty(t, borrowed_bytes.UdlBorrowedCopy(nil))
+}
+
+func TestBorrowedBytesUdlSubslice(t *testing.T) {
+	data := []byte{9, 9, 1, 2, 3, 9}
+	assert.Equal(t, []byte{1, 2, 3}, borrowed_bytes.UdlBorrowedCopy(data[2:5]))
+}
+
+func TestBorrowedBytesUdlMixedWithOwned(t *testing.T) {
+	result := borrowed_bytes.UdlBorrowedConcat([]byte("abc-"), []byte("def"), []byte("-ghi"))
+	assert.Equal(t, []byte("abc-def-ghi"), result)
+}
+
+func TestBorrowedBytesUdlThrows(t *testing.T) {
+	first, err := borrowed_bytes.UdlBorrowedFirst([]byte{42, 43})
+	assert.NoError(t, err)
+	assert.Equal(t, uint8(42), first)
+
+	_, err = borrowed_bytes.UdlBorrowedFirst(nil)
+	assert.ErrorIs(t, err, borrowed_bytes.ErrUdlBorrowedBytesErrorEmpty)
+}
+
+func TestBorrowedBytesUdlObject(t *testing.T) {
+	counter := borrowed_bytes.NewUdlByteCounter([]byte{1, 2})
+	assert.Equal(t, uint64(2), counter.Total())
+	assert.Equal(t, uint64(5), counter.Add([]byte{3, 4, 5}))
+	assert.Equal(t, uint64(5), counter.Add(nil))
+	assert.Equal(t, uint64(5), counter.Total())
+}

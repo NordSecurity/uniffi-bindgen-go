@@ -11,3 +11,6 @@ name = "uniffi_go_borrowed_bytes"
 [dependencies]
 thiserror = "1.0"
 uniffi.workspace = true
+
+[build-dependencies]
+uniffi_build.workspace = true

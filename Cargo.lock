@@ -1821,6 +1821,7 @@ version = "1.0.0"
 dependencies = [
  "thiserror 1.0.69",
  "uniffi 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
+ "uniffi_build 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
