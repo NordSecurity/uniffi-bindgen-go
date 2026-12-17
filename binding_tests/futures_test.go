@@ -152,6 +152,18 @@ func TestFuturesAsyncUdlTraitMethods(t *testing.T) {
 	assert.Equal(t, "Hello, Bob!", res2)
 }
 
+func TestFuturesAsyncTokioTraitMethods(t *testing.T) {
+	traits := GetSayAfterTokioTraits()
+	t0 := time.Now()
+
+	res1 := traits[0].SayAfter(100, "Alice")
+	res2 := traits[1].SayAfter(100, "Bob")
+
+	assertDelayedExecution(t, t0, 200*time.Millisecond)
+	assert.Equal(t, "Hello, Alice (with Tokio)!", res1)
+	assert.Equal(t, "Hello, Bob (with Tokio)!", res2)
+}
+
 func TestFuturesRecordAndEnumTraits(t *testing.T) {
 	record1 := MakeTraitRecord("first", 1)
 	record2 := MakeTraitRecord("first", 1)

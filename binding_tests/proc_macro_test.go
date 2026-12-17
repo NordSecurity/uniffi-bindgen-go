@@ -141,3 +141,11 @@ type GoTestCallbackInterface2 struct{}
 func (c GoTestCallbackInterface2) Multiply(a, b uint32) uint32 {
 	return a * b
 }
+
+func TestProcMacroHashSet(t *testing.T) {
+	assert.Equal(t, map[string]struct{}{"a": {}}, MakeHashSet("a"))
+
+	set := map[string]struct{}{"x": {}, "y": {}}
+	assert.Equal(t, set, ReturnHashSet(set))
+	assert.Empty(t, ReturnHashSet(map[string]struct{}{}))
+}

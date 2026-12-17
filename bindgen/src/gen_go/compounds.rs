@@ -56,6 +56,7 @@ macro_rules! impl_code_type_for_compound {
 
 impl_code_type_for_compound!(OptionalCodeType, "*{}", "Optional{}");
 impl_code_type_for_compound!(SequenceCodeType, "[]{}", "Sequence{}");
+impl_code_type_for_compound!(SetCodeType, "map[{}]struct{{}}", "Set{}");
 
 #[derive(Debug)]
 pub struct MapCodeType<'a> {
