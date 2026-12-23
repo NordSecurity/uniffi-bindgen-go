@@ -1547,6 +1547,7 @@ dependencies = [
  "uniffi-go-fixture-errors",
  "uniffi-go-fixture-issue43",
  "uniffi-go-fixture-issue45",
+ "uniffi-go-fixture-issue83",
  "uniffi-go-fixture-name-case",
  "uniffi-go-fixture-objects",
 ]
@@ -1871,6 +1872,15 @@ dependencies = [
  "uniffi 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "uniffi_build 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
  "uniffi_macros 0.32.2 (registry+https://github.com/rust-lang/crates.io-index)",
+]
+
+[[package]]
+name = "uniffi-go-fixture-issue83"
+version = "1.0.0"
+dependencies = [
+ "uniffi 0.31.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "uniffi_build 0.31.0 (registry+https://github.com/rust-lang/crates.io-index)",
+ "uniffi_macros 0.31.0 (registry+https://github.com/rust-lang/crates.io-index)",
 ]
 
 [[package]]
