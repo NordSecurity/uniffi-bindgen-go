@@ -105,3 +105,11 @@ func TestHashSetInRecord(t *testing.T) {
 	}
 	assert.Equal(t, empty, pmt.RoundtripSetHolder(empty))
 }
+
+func TestEnumWithExplicitDiscriminants(t *testing.T) {
+	assert.Equal(t, pmt.Priority(10), pmt.PriorityLow)
+	assert.Equal(t, pmt.Priority(20), pmt.PriorityHigh)
+	assert.Equal(t, pmt.PriorityHigh, pmt.HighestPriority())
+	assert.Equal(t, pmt.PriorityLow, pmt.RoundtripPriority(pmt.PriorityLow))
+	assert.Equal(t, pmt.PriorityHigh, pmt.RoundtripPriority(pmt.PriorityHigh))
+}

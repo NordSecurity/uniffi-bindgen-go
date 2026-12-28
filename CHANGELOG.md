@@ -17,6 +17,8 @@
 - Support `Box<T>` and recursive enums and records
 - Add the `exclude` config option to leave functions, types, constructors and methods out of the bindings
 - Support foreign-only trait interfaces (`#[uniffi::export(foreign)]`)
+- Fix enums with explicit discriminants (`#[repr(u8)] enum E { A = 3 }`) passing the discriminant
+  across the FFI instead of the variant index
 
 ### v0.7.1+v0.31.0
 - Fix async error propagation for RustBuffer-backed Go returns

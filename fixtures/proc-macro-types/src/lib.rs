@@ -180,3 +180,20 @@ pub fn set_union(a: HashSet<u32>, b: HashSet<u32>) -> HashSet<u32> {
 pub fn colors_without(colors: HashSet<Color>, removed: Color) -> HashSet<Color> {
     colors.into_iter().filter(|c| *c != removed).collect()
 }
+
+#[repr(u8)]
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum Priority {
+    Low = 10,
+    High = 20,
+}
+
+#[uniffi::export]
+pub fn highest_priority() -> Priority {
+    Priority::High
+}
+
+#[uniffi::export]
+pub fn roundtrip_priority(priority: Priority) -> Priority {
+    priority
+}
