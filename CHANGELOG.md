@@ -7,12 +7,13 @@
 - **BREAKING** Byte arguments taken by reference must be spelled `&[u8]`. Other spellings, such as
   `&Vec<u8>`, compile but crash at runtime: UniFFI v0.32 picks the Rust-side FFI type from the
   literal syntax, and its metadata doesn't say which one it picked
+- **BREAKING** Async functions can't take bytes by reference: UniFFI v0.32 doesn't support `&[u8]`
+  arguments in async functions, and generation fails for them
+- **BREAKING** Fail generation when a `HashSet` element or `HashMap` key type isn't comparable in Go,
+  i.e. it is or holds by value a `Vec`, bytes, `HashMap` or `HashSet`. Most such bindings didn't
+  compile, a key that is an enum with fields compiled and panicked at runtime
 - Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
-- Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be usable as a Go
-  map key: generation fails for elements that hold a `Vec`, bytes, `HashMap` or `HashSet` by value
-- Fail generation with a clear error when a `HashSet` element or `HashMap` key type isn't comparable
-  in Go (e.g. `Vec<u8>`, or a record or enum containing a `Vec` or `HashMap`), instead of emitting
-  Go code that doesn't compile or panics at runtime
+- Add `HashSet<T>` support, mapped to `map[T]struct{}`
 - Support `Box<T>` and recursive enums and records
 - Add the `exclude` config option to leave functions, types, constructors and methods out of the bindings
 - Support foreign-only trait interfaces (`#[uniffi::export(foreign)]`)

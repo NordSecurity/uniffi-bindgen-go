@@ -79,10 +79,11 @@ impl uniffi_bindgen::BindingGenerator for BindingGeneratorGo {
     ) -> anyhow::Result<()> {
         for component in components {
             // Must happen before `derive_ffi_funcs`, so excluded items get no FFI declarations.
-            uniffi_bindgen::interface::apply_exclusions(
-                &mut component.ci,
-                component.config.bindings.go.exclude(),
-            );
+            component
+                .config
+                .bindings
+                .go
+                .apply_exclusions(&mut component.ci)?;
             component.config.bindings.go.update_from_ci(&component.ci);
             if let Some(name) = &settings.cdylib {
                 component.config.bindings.go.update_from_cdylib_name(name);
@@ -334,20 +335,15 @@ mod tests {
         let mut metadata = MetadataGroupMap::new();
         metadata.insert(
             "errors".into(),
-            uniffi_meta::MetadataGroup {
-                namespace: uniffi_meta::NamespaceMetadata {
-                    crate_name: "errors".into(),
-                    name: "errors".into(),
-                },
-                namespace_docstring: None,
-                items: [
+            gen_go::test_utils::metadata_group(
+                "errors",
+                [
                     func("boxed", Some(boxed(&error))),
                     func("boxed_twice", Some(boxed(&boxed(&error)))),
                     func("plain", Some(error.clone())),
                     func("infallible", None),
-                ]
-                .into(),
-            },
+                ],
+            ),
         );
 
         unbox_throws_types(&mut metadata);
@@ -360,7 +356,6 @@ mod tests {
         ]
         .into();
         assert_eq!(metadata["errors"].items, expected);
-        // The loader used to panic here.
         uniffi_bindgen::ComponentInterface::from_metadata(metadata.remove("errors").unwrap())
             .unwrap();
     }

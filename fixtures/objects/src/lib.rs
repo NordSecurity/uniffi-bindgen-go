@@ -224,11 +224,22 @@ pub fn shout_with(shouter: Arc<dyn Shouter>, message: String) -> String {
     shouter.shout(message)
 }
 
-// `excluded_function` and `PartiallyExcluded.excluded_method` are left out of the generated
-// bindings by `exclude` in this crate's uniffi.toml.
+// `excluded_function`, `find_excluded_record`, `ExcludedRecord` and
+// `PartiallyExcluded.excluded_method` are left out of the generated bindings by `exclude` in
+// this crate's uniffi.toml.
 
 #[uniffi::export]
 pub fn excluded_function() {}
+
+#[derive(uniffi::Record)]
+pub struct ExcludedRecord {
+    pub value: u32,
+}
+
+#[uniffi::export]
+pub fn find_excluded_record() -> Option<ExcludedRecord> {
+    None
+}
 
 #[derive(uniffi::Object)]
 pub struct PartiallyExcluded;

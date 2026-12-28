@@ -233,4 +233,5 @@ func TestExcludedItemsAreNotGenerated(t *testing.T) {
 	assert.Contains(t, string(source), ") KeptMethod(")
 	assert.NotContains(t, string(source), "func ExcludedFunction(")
 	assert.NotContains(t, string(source), ") ExcludedMethod(")
+	assert.NotContains(t, string(source), "ExcludedRecord")
 }

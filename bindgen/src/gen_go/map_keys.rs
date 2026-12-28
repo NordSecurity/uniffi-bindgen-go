@@ -17,8 +17,8 @@ use uniffi_bindgen::{
 use super::{Config, GoCodeOracle};
 
 pub fn check_map_keys(config: &Config, ci: &ComponentInterface) -> Result<()> {
-    let problems: BTreeSet<String> = ci
-        .iter_local_types()
+    let problems: BTreeSet<String> = super::known_types(ci)
+        .iter()
         .filter_map(|ty| {
             let (kind, key) = match ty {
                 Type::Set { inner_type } => ("HashSet element", inner_type),
@@ -54,7 +54,6 @@ fn non_comparable(
     ci: &ComponentInterface,
     seen: &mut HashSet<String>,
 ) -> Option<String> {
-    // External types are defined in another crate's bindings, whose shape we can't see here.
     if ci.is_external(ty) {
         return None;
     }
@@ -128,30 +127,27 @@ fn go_type(ty: &Type, ci: &ComponentInterface) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gen_go::{test_utils, CustomTypeConfig};
     use uniffi_meta::{
-        EnumMetadata, EnumShape, FieldMetadata, FnMetadata, FnParamMetadata, Metadata,
-        MetadataGroup, NamespaceMetadata, RecordMetadata, VariantMetadata,
+        CustomTypeMetadata, EnumMetadata, EnumShape, FieldMetadata, FnMetadata, FnParamMetadata,
+        Metadata, ObjectImpl, ObjectMetadata, RecordMetadata, VariantMetadata,
     };
 
     const MODULE: &str = "keys";
 
     fn check(items: impl IntoIterator<Item = Metadata>) -> Result<()> {
-        let mut group = MetadataGroup {
-            namespace: NamespaceMetadata {
-                crate_name: MODULE.into(),
-                name: MODULE.into(),
-            },
-            namespace_docstring: None,
-            items: Default::default(),
-        };
-        for item in items {
-            group.add_item(item);
-        }
-        let ci = ComponentInterface::from_metadata(group).unwrap();
-        check_map_keys(&Config::default(), &ci)
+        check_with(&Config::default(), items)
+    }
+
+    fn check_with(config: &Config, items: impl IntoIterator<Item = Metadata>) -> Result<()> {
+        check_map_keys(config, &test_utils::component_interface(MODULE, items))
     }
 
     fn func(name: &str, arg: Type) -> Metadata {
+        func_throwing(name, arg, None)
+    }
+
+    fn func_throwing(name: &str, arg: Type, throws: Option<Type>) -> Metadata {
         Metadata::Func(FnMetadata {
             module_path: MODULE.into(),
             name: name.into(),
@@ -159,7 +155,7 @@ mod tests {
             is_async: false,
             inputs: vec![FnParamMetadata::simple("arg", arg)],
             return_type: None,
-            throws: None,
+            throws,
             checksum: None,
             docstring: None,
         })
@@ -243,6 +239,28 @@ mod tests {
         }
     }
 
+    fn sequence(inner: Type) -> Type {
+        Type::Sequence {
+            inner_type: Box::new(inner),
+        }
+    }
+
+    fn custom(builtin: Type) -> (Metadata, Type) {
+        let metadata = Metadata::CustomType(CustomTypeMetadata {
+            module_path: MODULE.into(),
+            name: "Custom".into(),
+            orig_name: None,
+            builtin: builtin.clone(),
+            docstring: None,
+        });
+        let ty = Type::Custom {
+            module_path: MODULE.into(),
+            name: "Custom".into(),
+            builtin: Box::new(builtin),
+        };
+        (metadata, ty)
+    }
+
     #[test]
     fn accepts_comparable_keys() {
         check([
@@ -268,23 +286,82 @@ mod tests {
                 ],
             ),
             func("exprs", set(named("Expr", false))),
+            func("times", map(Type::Timestamp, Type::Duration)),
+            Metadata::Object(ObjectMetadata {
+                module_path: MODULE.into(),
+                name: "Obj".into(),
+                orig_name: None,
+                remote: false,
+                imp: ObjectImpl::Struct,
+                docstring: None,
+            }),
+            func(
+                "objects",
+                set(Type::Object {
+                    module_path: MODULE.into(),
+                    name: "Obj".into(),
+                    imp: ObjectImpl::Struct,
+                }),
+            ),
         ])
         .unwrap();
+    }
+
+    #[test]
+    fn accepts_errors_as_keys() {
+        let Metadata::Enum(mut error) =
+            enum_("MyError", vec![("Bad", vec![field("data", Type::Bytes)])])
+        else {
+            unreachable!()
+        };
+        error.shape = EnumShape::Error { flat: false };
+        check([
+            Metadata::Enum(error),
+            func_throwing(
+                "fail",
+                set(named("MyError", false)),
+                Some(named("MyError", false)),
+            ),
+        ])
+        .unwrap();
+    }
+
+    #[test]
+    fn custom_types_follow_their_builtin_unless_configured() {
+        let (metadata, ty) = custom(Type::String);
+        check([metadata, func("customs", set(ty))]).unwrap();
+
+        let (metadata, ty) = custom(Type::Bytes);
+        let items = [metadata, func("customs", set(ty))];
+        let err = check(items.clone()).unwrap_err().to_string();
+        assert!(err.contains(
+            "HashSet element in `map[Custom]struct{}`: custom type `Custom`: \
+            Go type `[]byte` is a slice"
+        ));
+
+        let config = Config {
+            custom_types: [("Custom".to_string(), CustomTypeConfig::default())].into(),
+            ..Default::default()
+        };
+        check_with(&config, items).unwrap();
+    }
+
+    #[test]
+    fn rejects_keys_of_maps_nested_in_a_boxed_compound() {
+        let err = check([func(
+            "boxed",
+            boxed(sequence(map(Type::Bytes, Type::UInt32))),
+        )])
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("HashMap key in `map[[]byte]uint32`: Go type `[]byte` is a slice"));
     }
 
     #[test]
     fn rejects_slice_and_map_keys() {
         let err = check([
             func("bytes", set(Type::Bytes)),
-            func(
-                "lists",
-                map(
-                    Type::Sequence {
-                        inner_type: Box::new(Type::String),
-                    },
-                    Type::String,
-                ),
-            ),
+            func("lists", map(sequence(Type::String), Type::String)),
             func("nested", set(set(Type::String))),
         ])
         .unwrap_err()
@@ -325,15 +402,7 @@ mod tests {
                 vec![
                     ("Dot", vec![]),
                     ("Group", vec![field("parts", boxed(named("Shape", false)))]),
-                    (
-                        "Polygon",
-                        vec![field(
-                            "",
-                            Type::Sequence {
-                                inner_type: Box::new(Type::Int32),
-                            },
-                        )],
-                    ),
+                    ("Polygon", vec![field("", sequence(Type::Int32))]),
                 ],
             ),
             func("shapes", map(named("Shape", false), Type::String)),

@@ -1,2 +1,7 @@
 [bindings.go]
-exclude = ["excluded_function", "PartiallyExcluded.excluded_method"]
+exclude = [
+    "excluded_function",
+    "find_excluded_record",
+    "ExcludedRecord",
+    "PartiallyExcluded.excluded_method",
+]

@@ -78,7 +78,9 @@ precedence over the crate's `uniffi.toml`, or under `[defaults]` if they only pr
 
 - `exclude` (optional) - items to leave out of the generated bindings. Entries name a top-level
     function (`my_function`), a type (`MyRecord`, `MyEnum`, `MyObject`, `MyCallbackInterface`), or a
-    constructor or method of a type (`MyObject.my_method`). Use the names as defined in Rust or UDL.
+    constructor or method of a type (`MyObject.my_method`). Use the names the items are exported
+    under, i.e. the `#[uniffi(name = ...)]` value if there is one. Methods of callback interfaces
+    and of traits that can be implemented in Go can't be excluded.
     ```toml
     [bindings.go]
     exclude = ["internal_helper", "MyObject.debug_dump"]

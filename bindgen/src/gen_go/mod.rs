@@ -21,12 +21,13 @@ mod compounds;
 mod custom;
 mod enum_;
 mod external;
-mod hashable;
 mod map_keys;
 mod miscellany;
 mod object;
 mod primitives;
 mod record;
+#[cfg(test)]
+pub(crate) mod test_utils;
 
 pub trait CodeType: std::fmt::Debug {
     /// The language specific label used to reference this type. This will be used in
@@ -128,8 +129,29 @@ pub struct Config {
 }
 
 impl Config {
-    pub fn exclude(&self) -> &[String] {
-        &self.exclude
+    pub fn apply_exclusions(&self, ci: &mut ComponentInterface) -> Result<()> {
+        let callback_interfaces = ci
+            .callback_interface_definitions()
+            .iter()
+            .map(|cbi| (cbi.name(), cbi.methods()));
+        let foreign_traits = ci
+            .object_definitions()
+            .iter()
+            .filter(|obj| obj.has_callback_interface())
+            .map(|obj| (obj.name(), obj.methods()));
+        for (name, methods) in callback_interfaces.chain(foreign_traits) {
+            for method in methods {
+                let entry = format!("{name}.{}", method.name());
+                if self.exclude.contains(&entry) {
+                    anyhow::bail!(
+                        "can't exclude `{entry}`: `{name}` can be implemented in Go, and Rust \
+                        calls its methods through a vtable that must hold all of them"
+                    );
+                }
+            }
+        }
+        apply_exclusions(ci, &self.exclude);
+        Ok(())
     }
 
     pub fn update_from_ci(&mut self, ci: &ComponentInterface) {
@@ -208,9 +230,16 @@ impl Config {
 /// UniFFI's own list misses the types nested in a boxed compound type: for `Box<Vec<u32>>` it has
 /// `Vec<u32>` but not `u32`. The converter of a compound type calls the converters of its inner
 /// types, so add those back.
+///
+/// UniFFI's list also keeps the compound types that wrap an excluded type, such as
+/// `Option<Excluded>`. Their converters would refer to a type that isn't generated, so leave
+/// those out.
 fn known_types(ci: &ComponentInterface) -> BTreeSet<Type> {
+    let is_defined =
+        |ty: &Type| ci.is_external(ty) || ty.name().is_none_or(|name| ci.get_type(name).is_some());
     ci.iter_local_types()
         .chain(ci.iter_external_types())
+        .filter(|ty| ty.iter_types().all(is_defined))
         .flat_map(Type::iter_types)
         .cloned()
         .collect()
@@ -243,48 +272,43 @@ impl<'a> GoWrapper<'a> {
     }
 
     pub fn initialization_fns(&self) -> Vec<String> {
-        let types = known_types(self.ci);
-        let (local, external): (Vec<_>, Vec<_>) =
-            types.iter().partition(|t| !self.ci.is_external(t));
-        local
-            .into_iter()
-            .chain(external)
-            .map(|t| GoCodeOracle.find(t, self.ci))
+        self.ci
+            .iter_local_types()
+            .map(|t| GoCodeOracle.find(t, &self.ci))
             .filter_map(|t| t.initialization_fn())
+            .chain(
+                self.ci
+                    .iter_external_types()
+                    .map(|t| GoCodeOracle.find(t, &self.ci))
+                    .filter_map(|t| t.initialization_fn()),
+            )
             .collect()
     }
 }
 
-/// Fail on every `HashSet<T>` whose element type Go can't use as a map key, instead of
-/// generating bindings that don't compile or that panic when they read such a set.
-fn check_set_element_types(config: &Config, ci: &ComponentInterface) -> Result<()> {
-    let unsupported: Vec<String> = known_types(ci)
-        .iter()
-        .filter_map(|ty| {
-            let Type::Set { inner_type } = ty else {
-                return None;
-            };
-            let reason = hashable::unhashable_reason(inner_type, ci, config)?;
-            let set = GoCodeOracle.find(ty, ci).type_label(ci);
-            Some(format!("\n  - `{set}`: {reason}"))
+fn check_async_borrowed_bytes(ci: &ComponentInterface) -> Result<()> {
+    let unsupported: Vec<&str> = ci
+        .iter_user_ffi_function_definitions()
+        .filter(|func| {
+            let mut arguments = func.arguments().into_iter();
+            func.is_async() && arguments.any(|arg| arg.type_() == FfiType::ForeignBytes)
         })
+        .map(|func| func.name())
         .collect();
     if !unsupported.is_empty() {
         anyhow::bail!(
-            "`{}` uses `HashSet`s that can't be generated. A Go set is a `map[T]struct{{}}`, \
-            and these element types can't be Go map keys:{}\n\
-            Use a `Vec` instead, or an element type that holds no `Vec`, bytes, `HashMap` or \
-            `HashSet` by value.",
+            "`{}` has async functions that take bytes by reference: {}. UniFFI doesn't support \
+            `&[u8]` arguments in async functions, take a `Vec<u8>` instead.",
             ci.namespace(),
-            unsupported.concat()
+            unsupported.join(", ")
         );
     }
     Ok(())
 }
 
 pub fn generate_go_bindings(config: &Config, ci: &ComponentInterface) -> Result<(String, String)> {
-    check_set_element_types(config, ci)?;
     map_keys::check_map_keys(config, ci)?;
+    check_async_borrowed_bytes(ci)?;
     let header = BridgingHeader::new(config, ci)
         .render()
         .context("failed to render Go bridging header")?;
@@ -720,7 +744,42 @@ impl<'a> TypeRenderer<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use uniffi_meta::{FnMetadata, FnParamMetadata, Metadata, MetadataGroup, NamespaceMetadata};
+    use uniffi_meta::{
+        CallbackInterfaceMetadata, FnMetadata, FnParamMetadata, Metadata, RecordMetadata,
+        TraitMethodMetadata,
+    };
+
+    const CRATE: &str = "fixture";
+
+    fn ci(items: impl IntoIterator<Item = Metadata>) -> ComponentInterface {
+        test_utils::component_interface(CRATE, items)
+    }
+
+    fn excluding(entries: &[&str]) -> Config {
+        Config {
+            exclude: entries.iter().map(|entry| entry.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
+    fn func(
+        name: &str,
+        is_async: bool,
+        input: Option<FnParamMetadata>,
+        returns: Option<Type>,
+    ) -> Metadata {
+        Metadata::Func(FnMetadata {
+            module_path: CRATE.into(),
+            name: name.into(),
+            orig_name: None,
+            is_async,
+            inputs: input.into_iter().collect(),
+            return_type: returns,
+            throws: None,
+            checksum: None,
+            docstring: None,
+        })
+    }
 
     #[test]
     fn known_types_include_types_nested_in_a_boxed_compound() {
@@ -730,31 +789,15 @@ mod tests {
         let optional = Type::Optional {
             inner_type: Box::new(sequence.clone()),
         };
-        let mut group = MetadataGroup {
-            namespace: NamespaceMetadata {
-                crate_name: "boxed".into(),
-                name: "boxed".into(),
-            },
-            namespace_docstring: None,
-            items: Default::default(),
+        let boxed = Type::Box {
+            inner_type: Box::new(optional.clone()),
         };
-        group.add_item(Metadata::Func(FnMetadata {
-            module_path: "boxed".into(),
-            name: "take".into(),
-            orig_name: None,
-            is_async: false,
-            inputs: vec![FnParamMetadata::simple(
-                "arg",
-                Type::Box {
-                    inner_type: Box::new(optional.clone()),
-                },
-            )],
-            return_type: None,
-            throws: None,
-            checksum: None,
-            docstring: None,
-        }));
-        let ci = ComponentInterface::from_metadata(group).unwrap();
+        let ci = ci([func(
+            "take",
+            false,
+            Some(FnParamMetadata::simple("arg", boxed)),
+            None,
+        )]);
 
         let types = known_types(&ci);
         for ty in [optional, sequence, Type::UInt32] {
@@ -762,48 +805,96 @@ mod tests {
         }
     }
 
-    fn ci_with_set_argument(element: Type) -> ComponentInterface {
-        let mut group = MetadataGroup {
-            namespace: NamespaceMetadata {
-                crate_name: "sets".into(),
-                name: "sets".into(),
-            },
-            namespace_docstring: None,
-            items: Default::default(),
+    #[test]
+    fn known_types_leave_out_excluded_types() {
+        let record = Type::Record {
+            module_path: CRATE.into(),
+            name: "Rec".into(),
         };
-        group.add_item(Metadata::Func(FnMetadata {
-            module_path: "sets".into(),
-            name: "take".into(),
-            orig_name: None,
-            is_async: false,
-            inputs: vec![FnParamMetadata::simple(
-                "arg",
-                Type::Set {
-                    inner_type: Box::new(element),
-                },
-            )],
-            return_type: None,
-            throws: None,
-            checksum: None,
-            docstring: None,
-        }));
-        ComponentInterface::from_metadata(group).unwrap()
+        let optional = Type::Optional {
+            inner_type: Box::new(record.clone()),
+        };
+        let mut ci = ci([
+            Metadata::Record(RecordMetadata {
+                module_path: CRATE.into(),
+                name: "Rec".into(),
+                orig_name: None,
+                remote: false,
+                fields: vec![],
+                docstring: None,
+            }),
+            func("find", false, None, Some(optional.clone())),
+        ]);
+        assert!(known_types(&ci).contains(&record));
+
+        excluding(&["find", "Rec"])
+            .apply_exclusions(&mut ci)
+            .unwrap();
+
+        let types = known_types(&ci);
+        for ty in [optional, record] {
+            assert!(!types.contains(&ty), "unexpected {ty:?}");
+        }
     }
 
     #[test]
-    fn accepts_sets_of_hashable_elements() {
-        let ci = ci_with_set_argument(Type::String);
-        check_set_element_types(&Config::default(), &ci).unwrap();
+    fn rejects_excluding_methods_of_foreign_implemented_traits() {
+        let items = [
+            Metadata::CallbackInterface(CallbackInterfaceMetadata {
+                module_path: CRATE.into(),
+                name: "Listener".into(),
+                docstring: None,
+            }),
+            Metadata::TraitMethod(TraitMethodMetadata {
+                module_path: CRATE.into(),
+                trait_name: "Listener".into(),
+                index: 0,
+                name: "on_event".into(),
+                orig_name: None,
+                is_async: false,
+                inputs: vec![],
+                return_type: None,
+                throws: None,
+                takes_self_by_arc: false,
+                checksum: None,
+                docstring: None,
+            }),
+        ];
+
+        let err = excluding(&["Listener.on_event"])
+            .apply_exclusions(&mut ci(items.clone()))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("can't exclude `Listener.on_event`"), "{err}");
+
+        let mut without_listener = ci(items);
+        excluding(&["Listener"])
+            .apply_exclusions(&mut without_listener)
+            .unwrap();
+        assert!(without_listener.callback_interface_definitions().is_empty());
     }
 
     #[test]
-    fn rejects_sets_of_unhashable_elements() {
-        let ci = ci_with_set_argument(Type::Bytes);
-        let err = check_set_element_types(&Config::default(), &ci)
+    fn rejects_async_functions_taking_borrowed_bytes() {
+        let borrowed = FnParamMetadata {
+            by_ref: true,
+            ..FnParamMetadata::simple("data", Type::Bytes)
+        };
+        let owned = FnParamMetadata::simple("data", Type::Bytes);
+        let mut supported = ci([
+            func("sync_borrowed", false, Some(borrowed.clone()), None),
+            func("async_owned", true, Some(owned), None),
+        ]);
+        supported.derive_ffi_funcs().unwrap();
+        check_async_borrowed_bytes(&supported).unwrap();
+
+        let mut unsupported = ci([func("async_borrowed", true, Some(borrowed), None)]);
+        unsupported.derive_ffi_funcs().unwrap();
+        let err = check_async_borrowed_bytes(&unsupported)
             .unwrap_err()
             .to_string();
         assert!(
-            err.contains("\n  - `map[[]byte]struct{}`: `[]byte` is a slice\n"),
+            err.contains("uniffi_fixture_fn_func_async_borrowed"),
             "{err}"
         );
     }
