@@ -234,15 +234,113 @@ impl Config {
 /// UniFFI's list also keeps the compound types that wrap an excluded type, such as
 /// `Option<Excluded>`. Their converters would refer to a type that isn't generated, so leave
 /// those out.
+///
+/// UniFFI does not remove the compound types that only excluded items use, such as the
+/// `HashSet<Vec<u8>>` argument of an excluded function. No generated code needs their
+/// converters, and the map key check must not fail for them, so this function removes them.
 fn known_types(ci: &ComponentInterface) -> BTreeSet<Type> {
     let is_defined =
         |ty: &Type| ci.is_external(ty) || ty.name().is_none_or(|name| ci.get_type(name).is_some());
+    let is_compound = |ty: &Type| {
+        matches!(
+            ty,
+            Type::Optional { .. } | Type::Sequence { .. } | Type::Map { .. } | Type::Set { .. }
+        )
+    };
+    let used = used_types(ci);
     ci.iter_local_types()
         .chain(ci.iter_external_types())
+        .filter(|ty| !is_compound(ty) || used.contains(*ty))
         .filter(|ty| ty.iter_types().all(is_defined))
         .flat_map(Type::iter_types)
         .cloned()
         .collect()
+}
+
+/// Returns the types that the items left after `exclude` use, including the nested types.
+///
+/// The types are in the form of UniFFI's type universe, see `normalized()`, so they can be
+/// looked up in this set.
+fn used_types(ci: &ComponentInterface) -> BTreeSet<Type> {
+    let functions = ci.function_definitions().iter();
+    let objects = ci.object_definitions().iter();
+    let records = ci.record_definitions().iter();
+    let enums = ci.enum_definitions().iter();
+    let callback_interfaces = ci.callback_interface_definitions().iter();
+    // Named types can't be left out through the items that use them, and a custom type holds
+    // its builtin type.
+    let named = ci
+        .iter_local_types()
+        .chain(ci.iter_external_types())
+        .filter(|ty| ty.name().is_some());
+
+    functions
+        .flat_map(Function::iter_types)
+        .chain(objects.flat_map(Object::iter_types))
+        .chain(records.flat_map(Record::iter_types))
+        .chain(enums.flat_map(Enum::iter_types))
+        .chain(callback_interfaces.flat_map(CallbackInterface::iter_types))
+        .chain(named)
+        .map(normalized)
+        .flat_map(|ty| ty.iter_types().cloned().collect::<Vec<_>>())
+        .collect()
+}
+
+/// Returns `ty` in the form UniFFI's type universe keeps types in: without `Box`, and with
+/// module paths cut down to the crate name.
+fn normalized(ty: &Type) -> Type {
+    let crate_name = |module_path: &str| module_path.split("::").next().unwrap_or("").to_string();
+    let inner = |ty: &Type| Box::new(normalized(ty));
+    match ty {
+        Type::Box { inner_type } => normalized(inner_type),
+        Type::Optional { inner_type } => Type::Optional {
+            inner_type: inner(inner_type),
+        },
+        Type::Sequence { inner_type } => Type::Sequence {
+            inner_type: inner(inner_type),
+        },
+        Type::Set { inner_type } => Type::Set {
+            inner_type: inner(inner_type),
+        },
+        Type::Map {
+            key_type,
+            value_type,
+        } => Type::Map {
+            key_type: inner(key_type),
+            value_type: inner(value_type),
+        },
+        Type::Custom {
+            module_path,
+            name,
+            builtin,
+        } => Type::Custom {
+            module_path: crate_name(module_path),
+            name: name.clone(),
+            builtin: inner(builtin),
+        },
+        Type::Object {
+            module_path,
+            name,
+            imp,
+        } => Type::Object {
+            module_path: crate_name(module_path),
+            name: name.clone(),
+            imp: *imp,
+        },
+        Type::Record { module_path, name } => Type::Record {
+            module_path: crate_name(module_path),
+            name: name.clone(),
+        },
+        Type::Enum { module_path, name } => Type::Enum {
+            module_path: crate_name(module_path),
+            name: name.clone(),
+        },
+        Type::CallbackInterface { module_path, name } => Type::CallbackInterface {
+            module_path: crate_name(module_path),
+            name: name.clone(),
+        },
+        _ => ty.clone(),
+    }
 }
 
 #[derive(Template)]
@@ -745,8 +843,9 @@ impl<'a> TypeRenderer<'a> {
 mod tests {
     use super::*;
     use uniffi_meta::{
-        CallbackInterfaceMetadata, FnMetadata, FnParamMetadata, Metadata, RecordMetadata,
-        TraitMethodMetadata,
+        CallbackInterfaceMetadata, ConstructorMetadata, CustomTypeMetadata, EnumMetadata,
+        FieldMetadata, FnMetadata, FnParamMetadata, Metadata, MethodMetadata, ObjectMetadata,
+        RecordMetadata, TraitMethodMetadata, VariantMetadata,
     };
 
     const CRATE: &str = "fixture";
@@ -803,6 +902,173 @@ mod tests {
         for ty in [optional, sequence, Type::UInt32] {
             assert!(types.contains(&ty), "missing {ty:?}");
         }
+    }
+
+    #[test]
+    fn known_types_keep_the_types_of_every_kind_of_item() {
+        let optional = |inner: &Type| Type::Optional {
+            inner_type: Box::new(inner.clone()),
+        };
+        let sequence = |inner: &Type| Type::Sequence {
+            inner_type: Box::new(inner.clone()),
+        };
+        let record = |module_path: String| Type::Record {
+            module_path,
+            name: "Rec".into(),
+        };
+        let field = |ty: &Type| FieldMetadata {
+            name: "field".into(),
+            orig_name: None,
+            ty: ty.clone(),
+            default: None,
+            docstring: None,
+        };
+        let arg = |ty: &Type| vec![FnParamMetadata::simple("arg", ty.clone())];
+        let module_path = || CRATE.to_string();
+
+        let field_type = optional(&sequence(&Type::UInt8));
+        let variant_type = Type::Map {
+            key_type: Box::new(Type::String),
+            value_type: Box::new(Type::Int32),
+        };
+        let constructor_type = sequence(&Type::String);
+        let method_type = Type::Set {
+            inner_type: Box::new(Type::String),
+        };
+        let callback_type = optional(&Type::Boolean);
+        let custom_builtin = sequence(&Type::Int64);
+        // Proc macros give the full module path, UniFFI's list has just the crate and no `Box`.
+        let function_type = Type::Box {
+            inner_type: Box::new(optional(&record(format!("{CRATE}::module")))),
+        };
+
+        let ci = ci([
+            Metadata::Record(RecordMetadata {
+                module_path: module_path(),
+                name: "Rec".into(),
+                orig_name: None,
+                remote: false,
+                fields: vec![field(&field_type)],
+                docstring: None,
+            }),
+            Metadata::Enum(EnumMetadata {
+                module_path: module_path(),
+                name: "En".into(),
+                orig_name: None,
+                shape: EnumShape::Enum,
+                remote: false,
+                variants: vec![VariantMetadata {
+                    name: "Variant".into(),
+                    orig_name: None,
+                    discr: None,
+                    fields: vec![field(&variant_type)],
+                    docstring: None,
+                }],
+                discr_type: None,
+                non_exhaustive: false,
+                docstring: None,
+            }),
+            Metadata::Object(ObjectMetadata {
+                module_path: module_path(),
+                name: "Obj".into(),
+                orig_name: None,
+                remote: false,
+                imp: ObjectImpl::Struct,
+                docstring: None,
+            }),
+            Metadata::Constructor(ConstructorMetadata {
+                module_path: module_path(),
+                self_name: "Obj".into(),
+                name: "new".into(),
+                orig_name: None,
+                is_async: false,
+                inputs: arg(&constructor_type),
+                throws: None,
+                checksum: None,
+                docstring: None,
+            }),
+            Metadata::Method(MethodMetadata {
+                module_path: module_path(),
+                self_name: "Obj".into(),
+                name: "get".into(),
+                orig_name: None,
+                is_async: false,
+                inputs: vec![],
+                return_type: Some(method_type.clone()),
+                throws: None,
+                takes_self_by_arc: false,
+                checksum: None,
+                docstring: None,
+            }),
+            Metadata::CallbackInterface(CallbackInterfaceMetadata {
+                module_path: module_path(),
+                name: "Listener".into(),
+                docstring: None,
+            }),
+            Metadata::TraitMethod(TraitMethodMetadata {
+                module_path: module_path(),
+                trait_name: "Listener".into(),
+                index: 0,
+                name: "on_event".into(),
+                orig_name: None,
+                is_async: false,
+                inputs: arg(&callback_type),
+                return_type: None,
+                throws: None,
+                takes_self_by_arc: false,
+                checksum: None,
+                docstring: None,
+            }),
+            Metadata::CustomType(CustomTypeMetadata {
+                module_path: module_path(),
+                name: "Custom".into(),
+                orig_name: None,
+                builtin: custom_builtin.clone(),
+                docstring: None,
+            }),
+            func("take", false, arg(&function_type).pop(), None),
+        ]);
+
+        let types = known_types(&ci);
+        for ty in [
+            field_type,
+            variant_type,
+            constructor_type,
+            method_type,
+            callback_type,
+            custom_builtin,
+            optional(&record(module_path())),
+        ] {
+            assert!(types.contains(&ty), "missing {ty:?}");
+        }
+        // Nothing is excluded, so nothing of UniFFI's list is left out.
+        for ty in ci.iter_local_types() {
+            assert!(types.contains(ty), "missing {ty:?}");
+        }
+    }
+
+    #[test]
+    fn known_types_leave_out_compound_types_that_only_excluded_items_use() {
+        let set = Type::Set {
+            inner_type: Box::new(Type::Bytes),
+        };
+        let optional = Type::Optional {
+            inner_type: Box::new(Type::String),
+        };
+        let arg = Some(FnParamMetadata::simple("arg", set.clone()));
+        let mut ci = ci([
+            func("tags", false, arg, Some(optional.clone())),
+            func("name", false, None, Some(optional.clone())),
+        ]);
+        // Go can't use `[]byte` as a map key.
+        map_keys::check_map_keys(&Config::default(), &ci).unwrap_err();
+
+        apply_exclusions(&mut ci, &["tags".to_string()]);
+
+        let types = known_types(&ci);
+        assert!(!types.contains(&set));
+        assert!(types.contains(&optional));
+        map_keys::check_map_keys(&Config::default(), &ci).unwrap();
     }
 
     #[test]

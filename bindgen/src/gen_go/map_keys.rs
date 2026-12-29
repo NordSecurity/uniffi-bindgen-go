@@ -6,7 +6,7 @@
 //! must be comparable. Reject key and element types whose Go representation isn't, rather than
 //! generating Go code that doesn't compile (or, for enums with fields, panics at runtime).
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::BTreeSet;
 
 use anyhow::{bail, Result};
 use uniffi_bindgen::{
@@ -25,7 +25,7 @@ pub fn check_map_keys(config: &Config, ci: &ComponentInterface) -> Result<()> {
                 Type::Map { key_type, .. } => ("HashMap key", key_type),
                 _ => return None,
             };
-            let reason = non_comparable(key, config, ci, &mut HashSet::new())?;
+            let reason = non_comparable(key, config, ci, &mut BTreeSet::new())?;
             Some(format!("  - {kind} in `{}`: {reason}", go_type(ty, ci)))
         })
         .collect();
@@ -52,11 +52,8 @@ fn non_comparable(
     ty: &Type,
     config: &Config,
     ci: &ComponentInterface,
-    seen: &mut HashSet<String>,
+    seen: &mut BTreeSet<Type>,
 ) -> Option<String> {
-    if ci.is_external(ty) {
-        return None;
-    }
     match ty {
         Type::Bytes | Type::Sequence { .. } => {
             Some(format!("Go type `{}` is a slice", go_type(ty, ci)))
@@ -66,27 +63,28 @@ fn non_comparable(
         }
         Type::Box { inner_type } => non_comparable(inner_type, config, ci, seen),
         Type::Custom { name, builtin, .. } => {
-            // A configured custom type can be any Go type, so leave it to the Go compiler.
-            if config.custom_types.contains_key(name) {
+            // A configured custom type can be any Go type, so leave it to the Go compiler. A
+            // custom type of another crate is configured by that crate, which isn't known here.
+            if ci.is_external(ty) || config.custom_types.contains_key(name) {
                 return None;
             }
             non_comparable(builtin, config, ci, seen)
                 .map(|reason| format!("custom type `{name}`: {reason}"))
         }
         Type::Record { name, .. } => {
-            if !seen.insert(name.clone()) {
+            if !seen.insert(ty.clone()) {
                 return None;
             }
-            let record = ci.get_record_definition(name)?;
+            let record = defining_ci(ty, ci)?.get_record_definition(name)?;
             first_non_comparable_field(record.fields(), config, ci, seen)
                 .map(|(field, reason)| format!("field `{name}.{field}`: {reason}"))
         }
         Type::Enum { name, .. } => {
             // Errors are generated as pointers.
-            if ci.is_name_used_as_error(name) || !seen.insert(name.clone()) {
+            if ci.is_name_used_as_error(name) || !seen.insert(ty.clone()) {
                 return None;
             }
-            let enum_ = ci.get_enum_definition(name)?;
+            let enum_ = defining_ci(ty, ci)?.get_enum_definition(name)?;
             enum_.variants().iter().find_map(|variant| {
                 first_non_comparable_field(variant.fields(), config, ci, seen).map(
                     |(field, reason)| {
@@ -104,11 +102,21 @@ fn non_comparable(
     }
 }
 
+/// The interface of the crate that defines `ty`: `ci` itself, or for a type of another crate
+/// that crate's interface, if it is loaded.
+fn defining_ci<'a>(ty: &Type, ci: &'a ComponentInterface) -> Option<&'a ComponentInterface> {
+    if ci.is_external(ty) {
+        ci.find_component_interface(ty.crate_name()?)
+    } else {
+        Some(ci)
+    }
+}
+
 fn first_non_comparable_field(
     fields: &[Field],
     config: &Config,
     ci: &ComponentInterface,
-    seen: &mut HashSet<String>,
+    seen: &mut BTreeSet<Type>,
 ) -> Option<(String, String)> {
     fields.iter().enumerate().find_map(|(i, field)| {
         let reason = non_comparable(&field.as_type(), config, ci, seen)?;
@@ -130,10 +138,12 @@ mod tests {
     use crate::gen_go::{test_utils, CustomTypeConfig};
     use uniffi_meta::{
         CustomTypeMetadata, EnumMetadata, EnumShape, FieldMetadata, FnMetadata, FnParamMetadata,
-        Metadata, ObjectImpl, ObjectMetadata, RecordMetadata, VariantMetadata,
+        Metadata, NamespaceMetadata, ObjectImpl, ObjectMetadata, RecordMetadata, VariantMetadata,
     };
 
     const MODULE: &str = "keys";
+    const LIB: &str = "lib";
+    const NOT_LOADED: &str = "not_loaded";
 
     fn check(items: impl IntoIterator<Item = Metadata>) -> Result<()> {
         check_with(&Config::default(), items)
@@ -141,6 +151,39 @@ mod tests {
 
     fn check_with(config: &Config, items: impl IntoIterator<Item = Metadata>) -> Result<()> {
         check_map_keys(config, &test_utils::component_interface(MODULE, items))
+    }
+
+    /// Checks `items`, which can use the records and enums that `lib_items` holds as types of
+    /// the `lib` crate.
+    fn check_with_lib(
+        lib_items: impl IntoIterator<Item = Metadata>,
+        items: impl IntoIterator<Item = Metadata>,
+    ) -> Result<()> {
+        let module_path = LIB.to_string();
+        let lib_items = lib_items.into_iter().map(|item| match item {
+            Metadata::Record(meta) => Metadata::Record(RecordMetadata {
+                module_path: module_path.clone(),
+                ..meta
+            }),
+            Metadata::Enum(meta) => Metadata::Enum(EnumMetadata {
+                module_path: module_path.clone(),
+                ..meta
+            }),
+            other => other,
+        });
+        let namespace = |name: &str| NamespaceMetadata {
+            crate_name: name.into(),
+            name: name.into(),
+        };
+
+        let mut ci = test_utils::component_interface(MODULE, items);
+        ci.set_crate_to_namespace_map(
+            [MODULE, LIB, NOT_LOADED]
+                .map(|name| (name.to_string(), namespace(name)))
+                .into(),
+        );
+        ci.set_all_component_interfaces(vec![test_utils::component_interface(LIB, lib_items)]);
+        check_map_keys(&Config::default(), &ci)
     }
 
     fn func(name: &str, arg: Type) -> Metadata {
@@ -219,7 +262,11 @@ mod tests {
     }
 
     fn named(name: &str, record: bool) -> Type {
-        let (module_path, name) = (MODULE.to_string(), name.to_string());
+        named_in(MODULE, name, record)
+    }
+
+    fn named_in(module_path: &str, name: &str, record: bool) -> Type {
+        let (module_path, name) = (module_path.to_string(), name.to_string());
         if record {
             Type::Record { module_path, name }
         } else {
@@ -392,6 +439,66 @@ mod tests {
             "HashSet element in `map[Outer]struct{}`: field `Outer.inner`: \
             field `Inner.data`: Go type `[]byte` is a slice"
         ));
+    }
+
+    #[test]
+    fn accepts_comparable_and_unknown_types_of_other_crates() {
+        check_with_lib(
+            [record("Point", vec![field("x", Type::Int32)])],
+            [
+                func("points", set(named_in(LIB, "Point", true))),
+                // There is no definition to check.
+                func("blobs", set(named_in(NOT_LOADED, "Blob", true))),
+                // The `lib` crate may have configured it as any Go type.
+                func(
+                    "handles",
+                    set(Type::Custom {
+                        module_path: LIB.into(),
+                        name: "Handle".into(),
+                        builtin: Box::new(Type::Bytes),
+                    }),
+                ),
+            ],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn rejects_records_and_enums_of_other_crates() {
+        let lib_items = [
+            record("Inner", vec![field("data", Type::Bytes)]),
+            record("Outer", vec![field("inner", named_in(LIB, "Inner", true))]),
+            enum_(
+                "Shape",
+                vec![
+                    ("Dot", vec![]),
+                    ("Polygon", vec![field("points", sequence(Type::Int32))]),
+                ],
+            ),
+        ];
+        let err = check_with_lib(
+            lib_items,
+            [
+                func("outers", set(named_in(LIB, "Outer", true))),
+                func("shapes", map(named_in(LIB, "Shape", false), Type::String)),
+            ],
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains(
+                "HashSet element in `map[lib.Outer]struct{}`: field `Outer.inner`: \
+                field `Inner.data`: Go type `[]byte` is a slice"
+            ),
+            "{err}"
+        );
+        assert!(
+            err.contains(
+                "HashMap key in `map[lib.Shape]string`: variant `Shape::Polygon` field `points`: \
+                Go type `[]int32` is a slice"
+            ),
+            "{err}"
+        );
     }
 
     #[test]
