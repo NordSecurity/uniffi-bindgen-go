@@ -3,6 +3,9 @@
 - **BREAKING** Bump MSRV to 1.90
 - **BREAKING** `--config` now takes a UniFFI global config file (`[defaults]`, `[crates.<name>]`,
   `[crate-roots]`). Old-style flat files are rejected with an error, see docs/CONFIGURATION.md
+- **BREAKING** Change `RustBuffer.data` to `uintptr_t` in the generated C header. Bindings generated
+  by older versions can't be mixed with new ones. Fixes a crash when Rust passes an empty string
+  or buffer to Go (#83)
 - Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
 - Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be comparable in Go
 - Support `Box<T>`
