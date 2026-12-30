@@ -28,29 +28,30 @@
 	{%- endmatch %}
 {%- endmacro %}
 
-{% macro ffi_call_binding(func, prefix) %}	
-	{%- match func.return_type() -%}
-	{%- when Some with (return_type) -%}
-		{%- match func.throws_type() -%}
-		{%- when Some with (throws_type) -%}
-		_uniffiRV, _uniffiErr := {% call to_ffi_call(func, prefix) %}
+{% macro ffi_call_binding(func, prefix) %}
+	{%- match (func.return_type(), func.throws_type()) -%}
+	{%- when (Some(return_type), Some(throws_type)) -%}
+		_uniffiRV, _uniffiErr := {# -#}
+	{%- when (Some(return_type), None) -%}
+		return {{ return_type|lift_fn(ci) }}(
+	{%- when (None, Some(throws_type)) -%}
+		_, _uniffiErr := {# -#}
+	{%- when (None, None) -%}
+	{%- endmatch -%}
+	{%- call to_ffi_call(func, prefix) -%}
+	{%- match (func.return_type(), func.throws_type()) -%}
+	{%- when (Some(return_type), Some(throws_type)) %}
 		if _uniffiErr != nil {
 			var _uniffiDefaultValue {{ return_type|type_name(ci) }}
 			return _uniffiDefaultValue, _uniffiErr
 		} else {
 			return {{ return_type|lift_fn(ci) }}(_uniffiRV), nil
 		}
-		{%- when None -%}
-		return {{ return_type|lift_fn(ci) }}({% call to_ffi_call(func, prefix) %})
-		{%- endmatch -%}
-	{%- when None -%}
-		{%- match func.throws_type() -%}
-		{%- when Some with (throws_type) -%}
-		_, _uniffiErr := {% call to_ffi_call(func, prefix) %}
+	{%- when (Some(return_type), None) -%}
+		)
+	{%- when (None, Some(throws_type)) %}
 		return _uniffiErr.AsError()
-		{%- when None -%}
-		{% call to_ffi_call(func, prefix) %}
-		{%- endmatch -%}
+	{%- when (None, None) -%}
 	{%- endmatch -%}
 {% endmacro %}
 
@@ -64,11 +65,15 @@
 	{%- match func.return_type() -%}
 	{%- when Some with (return_type) -%}
 	func(_uniffiStatus *C.RustCallStatus) {{ return_type|ffi_type_name }} {
-		return {% call ffi_invoke(func, prefix) %}
-	})
+		return {# -#}
 	{%- else -%}
 	func(_uniffiStatus *C.RustCallStatus) bool {
-		{% call ffi_invoke(func, prefix) %}
+		{% endmatch %}
+	{%- call ffi_invoke(func, prefix) %}
+	{%- match func.return_type() -%}
+	{%- when Some with (return_type) %}
+	})
+	{%- else %}
 		return false
 	})
 	{%- endmatch %}
@@ -77,10 +82,12 @@
 {%- macro ffi_invoke(func, prefix) -%}
 	{%- if let Some(FfiType::RustBuffer(_)) = func.ffi_func().return_type() -%}
 	GoRustBuffer {
-		inner: C.{{ func.ffi_func().name() }}({% call _arg_list_ffi_call(func, prefix) -%}),
-	}
-	{%- else -%}
+		inner: {# -#}
+	{%- endif -%}
 	C.{{ func.ffi_func().name() }}({% call _arg_list_ffi_call(func, prefix) -%})
+	{%- if let Some(FfiType::RustBuffer(_)) = func.ffi_func().return_type() -%}
+	,
+	}
 	{%- endif -%}
 {%- endmacro -%}
 
