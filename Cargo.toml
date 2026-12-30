@@ -8,6 +8,7 @@ members = [
     "fixtures/destroy",
     "fixtures/objects",
     "fixtures/name-case",
+    "fixtures/boxed-types",
     "fixtures/borrowed-bytes",
     "fixtures/regressions/*"
 ]

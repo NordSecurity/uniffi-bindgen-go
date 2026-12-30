@@ -196,6 +196,14 @@ impl Config {
     }
 }
 
+fn known_types(ci: &ComponentInterface) -> BTreeSet<Type> {
+    ci.iter_local_types()
+        .chain(ci.iter_external_types())
+        .flat_map(Type::iter_types)
+        .cloned()
+        .collect()
+}
+
 #[derive(Template)]
 #[template(syntax = "go", escape = "none", path = "wrapper.go")]
 pub struct GoWrapper<'a> {
@@ -616,6 +624,8 @@ pub struct TypeRenderer<'a> {
 
     ci: &'a ComponentInterface,
 
+    types: BTreeSet<Type>,
+
     // Track included modules for the `include_once()` macro
     include_once_names: RefCell<HashSet<String>>,
 
@@ -628,9 +638,18 @@ impl<'a> TypeRenderer<'a> {
         Self {
             config,
             ci,
+            types: known_types(ci),
             include_once_names: RefCell::new(HashSet::new()),
             imports: RefCell::new(BTreeSet::new()),
         }
+    }
+
+    fn iter_local_types(&self) -> impl Iterator<Item = &Type> {
+        self.types.iter().filter(|t| !self.ci.is_external(t))
+    }
+
+    fn iter_external_types(&self) -> impl Iterator<Item = &Type> {
+        self.types.iter().filter(|t| self.ci.is_external(t))
     }
 
     // Helper for the including a template, but only once.
@@ -707,6 +726,30 @@ mod tests {
             checksum: None,
             docstring: None,
         })
+    }
+
+    #[test]
+    fn known_types_include_types_nested_in_a_boxed_compound() {
+        let sequence = Type::Sequence {
+            inner_type: Box::new(Type::UInt32),
+        };
+        let optional = Type::Optional {
+            inner_type: Box::new(sequence.clone()),
+        };
+        let boxed = Type::Box {
+            inner_type: Box::new(optional.clone()),
+        };
+        let ci = ci([func(
+            "take",
+            false,
+            Some(FnParamMetadata::simple("arg", boxed)),
+            None,
+        )]);
+
+        let types = known_types(&ci);
+        for ty in [optional, sequence, Type::UInt32] {
+            assert!(types.contains(&ty), "missing {ty:?}");
+        }
     }
 
     #[test]

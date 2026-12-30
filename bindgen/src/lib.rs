@@ -12,6 +12,7 @@ use gen_go::generate_go_bindings;
 use serde::{Deserialize, Serialize};
 use std::process::Command;
 use uniffi_bindgen::{BindgenLoader, BindgenPaths, Component, GenerationSettings, GlobalConfig};
+use uniffi_meta::{Metadata, MetadataGroupMap, Type};
 
 #[derive(Parser)]
 #[clap(name = "uniffi-bindgen")]
@@ -178,6 +179,32 @@ fn ensure_global_config_format(contents: &str, path: &Utf8Path) -> anyhow::Resul
     Ok(())
 }
 
+fn unbox_throws_types(metadata: &mut MetadataGroupMap) {
+    fn unbox(ty: Type) -> Type {
+        match ty {
+            Type::Box { inner_type } => unbox(*inner_type),
+            other => other,
+        }
+    }
+
+    for group in metadata.values_mut() {
+        group.items = std::mem::take(&mut group.items)
+            .into_iter()
+            .map(|mut item| {
+                let throws = match &mut item {
+                    Metadata::Func(meta) => &mut meta.throws,
+                    Metadata::Constructor(meta) => &mut meta.throws,
+                    Metadata::Method(meta) => &mut meta.throws,
+                    Metadata::TraitMethod(meta) => &mut meta.throws,
+                    _ => return item,
+                };
+                *throws = throws.take().map(unbox);
+                item
+            })
+            .collect();
+    }
+}
+
 pub fn main() -> anyhow::Result<()> {
     let Cli {
         out_dir,
@@ -198,7 +225,8 @@ pub fn main() -> anyhow::Result<()> {
     let loader = BindgenLoader::new(bindgen_paths, global_config);
     let binding_gen = BindingGeneratorGo;
 
-    let metadata = loader.load_metadata(&source)?;
+    let mut metadata = loader.load_metadata(&source)?;
+    unbox_throws_types(&mut metadata);
     let cis = loader.load_cis(metadata)?;
     let cdylib = loader.library_name(&source).map(|name| name.to_string());
     let mut components = loader.load_components(cis, |_ci, root_toml| {
@@ -267,5 +295,55 @@ mod tests {
         .unwrap_err()
         .to_string();
         assert!(err.contains("doesn't read: `[bindings]`, `[crate_roots]`."));
+    }
+
+    #[test]
+    fn unboxes_throws_types() {
+        let error = Type::Enum {
+            module_path: "errors".into(),
+            name: "MyError".into(),
+        };
+        let boxed = |ty: &Type| Type::Box {
+            inner_type: Box::new(ty.clone()),
+        };
+        let func = |name: &str, throws: Option<Type>| {
+            Metadata::Func(uniffi_meta::FnMetadata {
+                module_path: "errors".into(),
+                name: name.into(),
+                orig_name: None,
+                is_async: false,
+                inputs: vec![],
+                return_type: Some(boxed(&Type::String)),
+                throws,
+                checksum: None,
+                docstring: None,
+            })
+        };
+        let mut metadata = MetadataGroupMap::new();
+        metadata.insert(
+            "errors".into(),
+            gen_go::test_utils::metadata_group(
+                "errors",
+                [
+                    func("boxed", Some(boxed(&error))),
+                    func("boxed_twice", Some(boxed(&boxed(&error)))),
+                    func("plain", Some(error.clone())),
+                    func("infallible", None),
+                ],
+            ),
+        );
+
+        unbox_throws_types(&mut metadata);
+
+        let expected = [
+            func("boxed", Some(error.clone())),
+            func("boxed_twice", Some(error.clone())),
+            func("plain", Some(error)),
+            func("infallible", None),
+        ]
+        .into();
+        assert_eq!(metadata["errors"].items, expected);
+        uniffi_bindgen::ComponentInterface::from_metadata(metadata.remove("errors").unwrap())
+            .unwrap();
     }
 }
