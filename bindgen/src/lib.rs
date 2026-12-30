@@ -154,19 +154,25 @@ fn load_global_config(
     Ok(global_config)
 }
 
-/// Mirrors the old-style detection in `uniffi_bindgen::GlobalConfig::from_file`.
+const GLOBAL_CONFIG_SECTIONS: [&str; 3] = ["defaults", "crates", "crate-roots"];
+
 fn ensure_global_config_format(contents: &str, path: &Utf8Path) -> anyhow::Result<()> {
     let table: toml::value::Table =
         toml::from_str(contents).with_context(|| format!("parse toml: {path}"))?;
-    let is_global_config = ["defaults", "crates", "crate-roots"]
-        .iter()
-        .any(|key| table.contains_key(*key));
-    if !table.is_empty() && !is_global_config {
+    let ignored: Vec<String> = table
+        .keys()
+        .filter(|key| !GLOBAL_CONFIG_SECTIONS.contains(&key.as_str()))
+        .map(|key| format!("`[{key}]`"))
+        .collect();
+    if !ignored.is_empty() {
         anyhow::bail!(
-            "{path} looks like an old-style flat uniffi.toml override, which is no longer \
-            supported by --config. Move its contents under `[defaults]` (e.g. `[bindings.go]` \
-            becomes `[defaults.bindings.go]`), or under `[crates.<crate_name>]` to take \
-            precedence over the crate's own uniffi.toml. See docs/CONFIGURATION.md."
+            "{path} has top-level sections that --config doesn't read: {}. --config takes a \
+            UniFFI global config file, which only has `[defaults]`, `[crates.<crate_name>]` and \
+            `[crate-roots]` at the top level. Move old-style flat settings under `[defaults]` \
+            (e.g. `[bindings.go]` becomes `[defaults.bindings.go]`), or under \
+            `[crates.<crate_name>]` to take precedence over the crate's own uniffi.toml. \
+            See docs/CONFIGURATION.md.",
+            ignored.join(", ")
         );
     }
     Ok(())
@@ -249,5 +255,17 @@ mod tests {
     fn rejects_old_style_flat_config_files() {
         let err = check("[bindings.go]\ngo_mod = \"example.com/m\"\n").unwrap_err();
         assert!(err.to_string().contains("[defaults.bindings.go]"));
+    }
+
+    #[test]
+    fn rejects_partly_migrated_config_files() {
+        let err = check(
+            "[defaults.bindings.go]\ngo_mod = \"example.com/m\"\n\
+            [bindings.go.custom_types.Url]\ntype_name = \"url.URL\"\n\
+            [crate_roots]\nmy_crate = \"../my_crate\"\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("doesn't read: `[bindings]`, `[crate_roots]`."));
     }
 }

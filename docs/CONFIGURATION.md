@@ -36,9 +36,10 @@ underscores, as in Rust code (`my_crate`, not `my-crate`).
 
 Before v0.8.0 (UniFFI v0.32), `--config` took a flat file with the same layout as a
 `uniffi.toml`, merged on top of every crate's own config. Such files are now rejected with an
-error. Move their contents under `[crates.<crate_name>]` to keep them taking precedence over the
-crate's `uniffi.toml`, or under `[defaults]` if they only provide defaults: `[bindings.go]`
-becomes `[crates.<crate_name>.bindings.go]` or `[defaults.bindings.go]`.
+error, and so are partly migrated ones: `[defaults]`, `[crates]` and `[crate-roots]` are the only
+top-level sections allowed. Move their contents under `[crates.<crate_name>]` to keep them taking
+precedence over the crate's `uniffi.toml`, or under `[defaults]` if they only provide defaults:
+`[bindings.go]` becomes `[crates.<crate_name>.bindings.go]` or `[defaults.bindings.go]`.
 
 ## Options
 
