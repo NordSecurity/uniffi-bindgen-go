@@ -11,7 +11,8 @@
   arguments in async functions, and generation fails for them
 - Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
 - Add `HashSet<T>` support, mapped to `map[T]struct{}`. The element type must be comparable in Go
-- Support `Box<T>`
+- Support `Box<T>` and recursive enums and records
+- Support foreign-only trait interfaces (`#[uniffi::export(foreign)]`)
 
 ### v0.7.1+v0.31.0
 - Fix async error propagation for RustBuffer-backed Go returns

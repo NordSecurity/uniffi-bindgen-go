@@ -10,6 +10,7 @@ members = [
     "fixtures/name-case",
     "fixtures/boxed-types",
     "fixtures/borrowed-bytes",
+    "fixtures/proc-macro-types",
     "fixtures/regressions/*"
 ]
 

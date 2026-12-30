@@ -183,4 +183,42 @@ fn get_live_receiver_count() -> i32 {
     *RECEIVER_COUNT.lock().unwrap()
 }
 
+#[uniffi::export(foreign)]
+pub trait Greeter: Send + Sync {
+    fn greet(&self, name: String) -> String;
+}
+
+#[uniffi::export]
+pub fn greet_with(greeter: Arc<dyn Greeter>, name: String) -> String {
+    greeter.greet(name)
+}
+
+#[uniffi::export]
+pub fn roundtrip_greeter(greeter: Arc<dyn Greeter>) -> Arc<dyn Greeter> {
+    greeter
+}
+
+#[uniffi::export(rust, foreign)]
+pub trait Shouter: Send + Sync {
+    fn shout(&self, message: String) -> String;
+}
+
+struct RustShouter;
+
+impl Shouter for RustShouter {
+    fn shout(&self, message: String) -> String {
+        format!("{}!", message.to_uppercase())
+    }
+}
+
+#[uniffi::export]
+pub fn rust_shouter() -> Arc<dyn Shouter> {
+    Arc::new(RustShouter)
+}
+
+#[uniffi::export]
+pub fn shout_with(shouter: Arc<dyn Shouter>, message: String) -> String {
+    shouter.shout(message)
+}
+
 include!(concat!(env!("OUT_DIR"), "/objects.uniffi.rs"));
