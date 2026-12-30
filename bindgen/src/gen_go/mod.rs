@@ -25,6 +25,8 @@ mod miscellany;
 mod object;
 mod primitives;
 mod record;
+#[cfg(test)]
+pub(crate) mod test_utils;
 
 pub trait CodeType: std::fmt::Debug {
     /// The language specific label used to reference this type. This will be used in
@@ -235,7 +237,28 @@ impl<'a> GoWrapper<'a> {
     }
 }
 
+fn check_async_borrowed_bytes(ci: &ComponentInterface) -> Result<()> {
+    let unsupported: Vec<&str> = ci
+        .iter_user_ffi_function_definitions()
+        .filter(|func| {
+            let mut arguments = func.arguments().into_iter();
+            func.is_async() && arguments.any(|arg| arg.type_() == FfiType::ForeignBytes)
+        })
+        .map(|func| func.name())
+        .collect();
+    if !unsupported.is_empty() {
+        anyhow::bail!(
+            "`{}` has async functions that take bytes by reference: {}. UniFFI doesn't support \
+            `&[u8]` arguments in async functions, take a `Vec<u8>` instead.",
+            ci.namespace(),
+            unsupported.join(", ")
+        );
+    }
+    Ok(())
+}
+
 pub fn generate_go_bindings(config: &Config, ci: &ComponentInterface) -> Result<(String, String)> {
+    check_async_borrowed_bytes(ci)?;
     let header = BridgingHeader::new(config, ci)
         .render()
         .context("failed to render Go bridging header")?;
@@ -653,5 +676,61 @@ impl<'a> TypeRenderer<'a> {
             true => format!("*{name}"),
             false => name.to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use uniffi_meta::{FnMetadata, FnParamMetadata, Metadata};
+
+    const CRATE: &str = "fixture";
+
+    fn ci(items: impl IntoIterator<Item = Metadata>) -> ComponentInterface {
+        test_utils::component_interface(CRATE, items)
+    }
+
+    fn func(
+        name: &str,
+        is_async: bool,
+        input: Option<FnParamMetadata>,
+        returns: Option<Type>,
+    ) -> Metadata {
+        Metadata::Func(FnMetadata {
+            module_path: CRATE.into(),
+            name: name.into(),
+            orig_name: None,
+            is_async,
+            inputs: input.into_iter().collect(),
+            return_type: returns,
+            throws: None,
+            checksum: None,
+            docstring: None,
+        })
+    }
+
+    #[test]
+    fn rejects_async_functions_taking_borrowed_bytes() {
+        let borrowed = FnParamMetadata {
+            by_ref: true,
+            ..FnParamMetadata::simple("data", Type::Bytes)
+        };
+        let owned = FnParamMetadata::simple("data", Type::Bytes);
+        let mut supported = ci([
+            func("sync_borrowed", false, Some(borrowed.clone()), None),
+            func("async_owned", true, Some(owned), None),
+        ]);
+        supported.derive_ffi_funcs().unwrap();
+        check_async_borrowed_bytes(&supported).unwrap();
+
+        let mut unsupported = ci([func("async_borrowed", true, Some(borrowed), None)]);
+        unsupported.derive_ffi_funcs().unwrap();
+        let err = check_async_borrowed_bytes(&unsupported)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("uniffi_fixture_fn_func_async_borrowed"),
+            "{err}"
+        );
     }
 }
