@@ -21,6 +21,7 @@ mod compounds;
 mod custom;
 mod enum_;
 mod external;
+mod map_keys;
 mod miscellany;
 mod object;
 mod primitives;
@@ -266,6 +267,7 @@ fn check_async_borrowed_bytes(ci: &ComponentInterface) -> Result<()> {
 }
 
 pub fn generate_go_bindings(config: &Config, ci: &ComponentInterface) -> Result<(String, String)> {
+    map_keys::check_map_keys(config, ci)?;
     check_async_borrowed_bytes(ci)?;
     let header = BridgingHeader::new(config, ci)
         .render()
