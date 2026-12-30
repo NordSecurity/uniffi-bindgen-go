@@ -5,6 +5,7 @@
 package binding_tests
 
 import (
+	"os"
 	"runtime"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/NordSecurity/uniffi-bindgen-go/binding_tests/generated/objects"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestObject0(t *testing.T) {
@@ -220,4 +222,15 @@ func TestRustAndForeignTrait(t *testing.T) {
 	assert.Equal(t, "HEY!", rustShouter.Shout("hey"))
 	assert.Equal(t, "HEY!", objects.ShoutWith(rustShouter, "hey"))
 	assert.Equal(t, "hey?!", objects.ShoutWith(goShouter{}, "hey"))
+}
+
+func TestExcludedItemsAreNotGenerated(t *testing.T) {
+	assert.True(t, objects.NewPartiallyExcluded().KeptMethod())
+
+	source, err := os.ReadFile("generated/objects/objects.go")
+	require.NoError(t, err)
+	assert.Contains(t, string(source), ") KeptMethod(")
+	assert.NotContains(t, string(source), "func ExcludedFunction(")
+	assert.NotContains(t, string(source), ") ExcludedMethod(")
+	assert.NotContains(t, string(source), "ExcludedRecord")
 }

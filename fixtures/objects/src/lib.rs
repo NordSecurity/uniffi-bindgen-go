@@ -221,4 +221,34 @@ pub fn shout_with(shouter: Arc<dyn Shouter>, message: String) -> String {
     shouter.shout(message)
 }
 
+#[uniffi::export]
+pub fn excluded_function() {}
+
+#[derive(uniffi::Record)]
+pub struct ExcludedRecord {
+    pub value: u32,
+}
+
+#[uniffi::export]
+pub fn find_excluded_record() -> Option<ExcludedRecord> {
+    None
+}
+
+#[derive(uniffi::Object)]
+pub struct PartiallyExcluded;
+
+#[uniffi::export]
+impl PartiallyExcluded {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self)
+    }
+
+    pub fn kept_method(&self) -> bool {
+        true
+    }
+
+    pub fn excluded_method(&self) {}
+}
+
 include!(concat!(env!("OUT_DIR"), "/objects.uniffi.rs"));

@@ -15,6 +15,7 @@
 - Pass `&[u8]` / `[ByRef] bytes` arguments to Rust without copying (as `ForeignBytes`)
 - Add `HashSet<T>` support, mapped to `map[T]struct{}`
 - Support `Box<T>` and recursive enums and records
+- Add the `exclude` config option to leave functions, types, constructors and methods out of the bindings
 - Support foreign-only trait interfaces (`#[uniffi::export(foreign)]`)
 - Fix enums with explicit discriminants (`#[repr(u8)] enum E { A = 3 }`) passing the discriminant
   across the FFI instead of the variant index
