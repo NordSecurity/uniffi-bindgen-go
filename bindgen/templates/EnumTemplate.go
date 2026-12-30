@@ -106,7 +106,30 @@ func (c {{ ffi_converter_name }}) LowerExternal(value {{ type_name }}) ExternalC
 	return RustBufferFromC(LowerIntoRustBuffer[{{ type_name }}](c, value))
 }
 
-{%- if e.is_flat() %}
+{%- if e.is_flat() && e.variant_discr_type().is_some() %}
+func ({{ ffi_converter_name }}) Read(reader io.Reader) {{ type_name }} {
+	id := readInt32(reader)
+	switch (id) {
+		{%- for variant in e.variants() %}
+		case {{ loop.index }}:
+			return {{ type_name }}{{ variant.name()|enum_variant_name }}
+		{%- endfor %}
+		default:
+			panic(fmt.Sprintf("invalid enum value %v in {{ ffi_converter_name }}.Read()", id));
+	}
+}
+
+func ({{ ffi_converter_name }}) Write(writer io.Writer, value {{ type_name }}) {
+	switch (value) {
+		{%- for variant in e.variants() %}
+		case {{ type_name }}{{ variant.name()|enum_variant_name }}:
+			writeInt32(writer, {{ loop.index }})
+		{%- endfor %}
+		default:
+			panic(fmt.Sprintf("invalid enum value `%v` in {{ ffi_converter_name }}.Write", value))
+	}
+}
+{%- elif e.is_flat() %}
 func ({{ ffi_converter_name }}) Read(reader io.Reader) {{ type_name }} {
 	id := readInt32(reader)
 	return {{ type_name }}(id)
